@@ -197,6 +197,7 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
   <input class="key-input" type="password" id="anthropic-key" placeholder="sk-ant-…" autocomplete="off">
   <button class="btn-key-save" onclick="saveAnthropicKey()">Salva</button>
   <span class="key-status" id="anthropic-key-status">Non configurata</span>
+  <button class="btn-key-save" id="btn-chrome-keys" onclick="loadKeysFromChrome(true)" title="Recupera le chiavi salvate nel password manager di Chrome (sincronizzato con il tuo account Google)" style="display:none">🔑 Carica da Chrome</button>
 </div>
 
 <div class="main">
@@ -440,6 +441,7 @@ function saveGroqKey() {
   try { localStorage.setItem('groq_key', v); } catch {}
   showStatus('groq-key-status', '✓ Salvata nel browser', 'ok');
   updateBtn();
+  saveKeysToChrome();
 }
 function saveAnthropicKey() {
   const v = $('anthropic-key').value.trim();
@@ -447,6 +449,48 @@ function saveAnthropicKey() {
   try { localStorage.setItem('anthropic_key', v); } catch {}
   showStatus('anthropic-key-status', '✓ Salvata nel browser', 'ok');
   updateBtn();
+  saveKeysToChrome();
+}
+
+// ── CHIAVI NEL PASSWORD MANAGER DI CHROME ─────────────────────────────
+// Le due chiavi vengono salvate insieme in un'unica voce "Trascrittore Riunioni"
+// del password manager di Chrome/Edge, che le sincronizza con l'account Google:
+// su un altro PC basta essere collegati a Chrome con lo stesso account.
+const CRED_ID = 'Trascrittore Riunioni';
+const credSupported = () => !!(window.PasswordCredential && navigator.credentials);
+
+async function saveKeysToChrome() {
+  if (!credSupported()) return;
+  const g = getGroqKey(), a = getAnthropicKey();
+  if (!g && !a) return;
+  try {
+    const cred = new PasswordCredential({
+      id: CRED_ID,
+      name: 'Chiavi API Groq + Anthropic',
+      password: JSON.stringify({ g, a })
+    });
+    await navigator.credentials.store(cred);
+  } catch (e) { console.warn('Salvataggio chiavi in Chrome non riuscito:', e); }
+}
+
+async function loadKeysFromChrome(manual) {
+  if (!credSupported()) {
+    if (manual) showInfo('Questa funzione è disponibile solo in Chrome o Edge.');
+    return false;
+  }
+  try {
+    const cred = await navigator.credentials.get({ password: true, mediation: manual ? 'required' : 'optional' });
+    if (!cred || !cred.password) {
+      if (manual) showInfo('Nessuna chiave trovata nel password manager di Chrome. Inseriscile e clicca Salva: Chrome ti proporrà di memorizzarle.');
+      return false;
+    }
+    let data;
+    try { data = JSON.parse(cred.password); } catch { return false; }
+    if (data.g) { $('groq-key').value = data.g; try { localStorage.setItem('groq_key', data.g); } catch {} showStatus('groq-key-status', '✓ Caricata da Chrome', 'ok'); }
+    if (data.a) { $('anthropic-key').value = data.a; try { localStorage.setItem('anthropic_key', data.a); } catch {} showStatus('anthropic-key-status', '✓ Caricata da Chrome', 'ok'); }
+    updateBtn();
+    return true;
+  } catch (e) { console.warn('Lettura chiavi da Chrome non riuscita:', e); return false; }
 }
 function loadKey() {
   try {
@@ -456,6 +500,11 @@ function loadKey() {
     if (ak) { $('anthropic-key').value = ak; showStatus('anthropic-key-status', '✓ Caricata dal browser', 'ok'); }
     updateBtn();
   } catch {}
+  if (credSupported()) {
+    $('btn-chrome-keys').style.display = '';
+    // Su un PC nuovo (nessuna chiave nel browser) le recupera da Chrome
+    if (!getGroqKey() || !getAnthropicKey()) loadKeysFromChrome(false);
+  }
 }
 function getGroqKey() {
   const v = $('groq-key').value.trim();
