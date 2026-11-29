@@ -893,88 +893,128 @@ async function videoToPcmTracks(file, onProgress, onStep) {
   const MP4Box = await loadMP4Box();
   const mp4 = MP4Box.createFile();
   const SLICE = 8 * 1024 * 1024;
-  let info = null, parseError = null, failure = null, noAudio = false;
-  const states = [];
-
-  // Tutto viene preparato dentro onReady, prima che mp4box consegni i campioni:
-  // così il file si legge in un'unica passata dall'inizio alla fine.
+  let info = null, parseError = null, failure = null;
   mp4.onError = e => { parseError = e; };
-  mp4.onReady = i => {
-    info = i;
-    const audioTracks = i.audioTracks || [];
-    if (!audioTracks.length) { noAudio = true; return; }
-    audioTracks.forEach((track, ti) => {
-      let description;
-      try { description = mp4.getTrackById(track.id).mdia.minf.stbl.stsd.entries[0].esds.esd.descs[0].descs[0].data; } catch {}
-      const st = { ti, track, total: track.nb_samples, next: 0, got: 0, chunks: [], len: 0, resampler: null, decodedSec: 0, bad: false };
-      try {
-        st.decoder = new AudioDecoder({
-          output: ad => {
-            try {
-              if (!st.resampler) st.resampler = new MonoResampler(ad.sampleRate);
-              const out = st.resampler.process(audioDataToMono(ad));
-              st.chunks.push(out); st.len += out.length;
-              st.decodedSec = (ad.timestamp + ad.duration) / 1e6;
-            } catch (e) { failure = e; }
-            finally { ad.close(); }
-          },
-          error: e => { st.bad = true; console.warn('Decoder traccia', ti + 1, e); }
-        });
-        st.decoder.configure({
-          codec: track.codec,
-          sampleRate: track.audio.sample_rate,
-          numberOfChannels: track.audio.channel_count,
-          ...(description ? { description } : {})
-        });
-      } catch (e) { st.bad = true; console.warn('Traccia', ti + 1, 'non decodificabile', e); return; }
-      mp4.setExtractionOptions(track.id, st, { nbSamples: 200 });
-      states.push(st);
-    });
-    mp4.start();
-  };
-  mp4.onSamples = (id, st, samples) => {
-    for (const s of samples) {
-      if (s.number < st.next) continue; // mp4box può riconsegnare campioni già letti
-      st.next = s.number + 1; st.got++;
-      if (st.bad || st.decoder.state === 'closed') continue;
-      try {
-        st.decoder.decode(new EncodedAudioChunk({
-          type: 'key',
-          timestamp: Math.round(s.cts * 1e6 / s.timescale),
-          duration: Math.round(s.duration * 1e6 / s.timescale),
-          data: s.data
-        }));
-      } catch (e) { st.bad = true; }
-    }
-    mp4.releaseUsedSamples(id, samples[samples.length - 1].number + 1);
-  };
+  mp4.onReady = i => { info = i; };
 
-  // Lettura sequenziale di tutto il file
-  let offset = 0, announced = false;
-  while (offset < file.size) {
-    if (failure) throw failure;
-    if (parseError && !info) break;
-    if (noAudio) throw new Error('NO_AUDIO');
+  // 1) Legge solo quanto serve per trovare l'indice del video (anche se è in fondo)
+  let offset = 0;
+  while (!info && !parseError && offset < file.size) {
     const buf = await file.slice(offset, offset + SLICE).arrayBuffer();
     buf.fileStart = offset;
     const next = mp4.appendBuffer(buf);
     offset = (typeof next === 'number' && next > offset) ? next : offset + buf.byteLength;
-    if (info && !announced) { announced = true; onStep(`Tracce audio nel video: ${(info.audioTracks || []).length}`, 'done'); }
-    while (states.some(st => !st.bad && st.decoder.decodeQueueSize > 100)) await new Promise(r => setTimeout(r, 5));
-    onProgress(offset / file.size);
-    await new Promise(r => setTimeout(r, 0));
   }
-  if (noAudio) throw new Error('NO_AUDIO');
   if (!info) throw new Error('Contenitore video non leggibile' + (parseError ? ': ' + parseError : ''));
-  mp4.flush();
-  for (const st of states) { if (!st.bad) { try { await st.decoder.flush(); } catch {} } try { st.decoder.close(); } catch {} }
-  if (failure) throw failure;
-  onProgress(1);
+  const audioTracks = info.audioTracks || [];
+  if (!audioTracks.length) throw new Error('NO_AUDIO');
+  onStep(`Tracce audio nel video: ${audioTracks.length}`, 'done');
 
   const fragmented = !!info.isFragmented;
   const durationSec = (info.duration / info.timescale) ||
     (info.fragment_duration && info.timescale ? info.fragment_duration / info.timescale : 0);
-  onStep(`Diagnostica: frammentato ${fragmented ? 'sì' : 'no'} · campioni indice ${states.map(st => st.total).join('/')} · letti ${states.map(st => st.got).join('/')} · audio ${(Math.max(0, ...states.map(st => st.len)) / VIDEO_SR / 60).toFixed(1)} min`, 'done');
+
+  // 2) Un decoder WebCodecs per ogni traccia audio
+  const states = [];
+  audioTracks.forEach((track, ti) => {
+    const trak = mp4.getTrackById(track.id);
+    let description;
+    try { description = trak.mdia.minf.stbl.stsd.entries[0].esds.esd.descs[0].descs[0].data; } catch {}
+    const st = { ti, track, trak, total: track.nb_samples, next: 0, got: 0, chunks: [], len: 0, resampler: null, decodedSec: 0, bad: false };
+    try {
+      st.decoder = new AudioDecoder({
+        output: ad => {
+          try {
+            if (!st.resampler) st.resampler = new MonoResampler(ad.sampleRate);
+            const out = st.resampler.process(audioDataToMono(ad));
+            st.chunks.push(out); st.len += out.length;
+            st.decodedSec = (ad.timestamp + ad.duration) / 1e6;
+          } catch (e) { failure = e; }
+          finally { ad.close(); }
+        },
+        error: e => { st.bad = true; console.warn('Decoder traccia', ti + 1, e); }
+      });
+      st.decoder.configure({
+        codec: track.codec,
+        sampleRate: track.audio.sample_rate,
+        numberOfChannels: track.audio.channel_count,
+        ...(description ? { description } : {})
+      });
+    } catch (e) { st.bad = true; console.warn('Traccia', ti + 1, 'non decodificabile', e); }
+    states.push(st);
+  });
+  const live = states.filter(st => !st.bad);
+  if (!live.length) throw new Error('UNSUPPORTED_CODEC');
+
+  const decode = (st, data, s) => {
+    if (st.bad || st.decoder.state === 'closed') return;
+    try {
+      st.decoder.decode(new EncodedAudioChunk({
+        type: 'key',
+        timestamp: Math.round(s.cts * 1e6 / s.timescale),
+        duration: Math.round(s.duration * 1e6 / s.timescale),
+        data
+      }));
+    } catch (e) { st.bad = true; }
+  };
+  const backpressure = async () => {
+    while (live.some(st => !st.bad && st.decoder.decodeQueueSize > 100)) await new Promise(r => setTimeout(r, 5));
+  };
+
+  const tables = live.every(st => st.trak.samples && st.trak.samples.length);
+  if (!fragmented && tables) {
+    // 3a) File normale: l'indice dice dove si trova ogni pezzo d'audio.
+    //     Li leggiamo direttamente dal file, a blocchi, senza passare dal lettore di mp4box.
+    const list = [];
+    for (const st of live) for (const s of st.trak.samples) list.push({ st, s });
+    list.sort((a, b) => a.s.offset - b.s.offset);
+    let i = 0;
+    while (i < list.length) {
+      if (failure) throw failure;
+      const start = list[i].s.offset;
+      const end = Math.max(start + SLICE, start + list[i].s.size);
+      const buf = await file.slice(start, end).arrayBuffer();
+      while (i < list.length && list[i].s.offset + list[i].s.size <= start + buf.byteLength) {
+        const { st, s } = list[i];
+        decode(st, new Uint8Array(buf, s.offset - start, s.size), s);
+        st.got++; i++;
+      }
+      if (i < list.length && list[i].s.offset === start) break; // file troncato
+      await backpressure();
+      onProgress(i / list.length);
+      await new Promise(r => setTimeout(r, 0));
+    }
+  } else {
+    // 3b) File a frammenti: estrazione con mp4box leggendo tutto il file
+    mp4.onSamples = (id, st, samples) => {
+      for (const s of samples) {
+        if (s.number < st.next) continue;
+        st.next = s.number + 1; st.got++;
+        decode(st, s.data, s);
+      }
+      mp4.releaseUsedSamples(id, samples[samples.length - 1].number + 1);
+    };
+    for (const st of live) mp4.setExtractionOptions(st.track.id, st, { nbSamples: 200 });
+    mp4.start();
+    const sk = mp4.seek(0, true);
+    offset = (sk && typeof sk.offset === 'number') ? sk.offset : 0;
+    while (offset < file.size) {
+      if (failure) throw failure;
+      const buf = await file.slice(offset, offset + SLICE).arrayBuffer();
+      buf.fileStart = offset;
+      const next = mp4.appendBuffer(buf);
+      offset = (typeof next === 'number' && next > offset) ? next : offset + buf.byteLength;
+      await backpressure();
+      onProgress(offset / file.size);
+      await new Promise(r => setTimeout(r, 0));
+    }
+    mp4.flush();
+  }
+  for (const st of live) { if (!st.bad) { try { await st.decoder.flush(); } catch {} } try { st.decoder.close(); } catch {} }
+  if (failure) throw failure;
+  onProgress(1);
+
+  onStep(`Diagnostica: ${fragmented ? 'a frammenti' : 'indice diretto'} · campioni indice ${states.map(st => st.total).join('/')} · letti ${states.map(st => st.got).join('/')} · audio ${(Math.max(0, ...states.map(st => st.len)) / VIDEO_SR / 60).toFixed(1)} min`, 'done');
   states.filter(st => st.bad).forEach(st => onStep(`Traccia ${st.ti + 1}: formato ${st.track.codec} non decodificabile, saltata`, 'done'));
 
   const tracks = states.filter(st => st.len).map(st => {
