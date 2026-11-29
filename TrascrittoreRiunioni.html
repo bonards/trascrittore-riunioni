@@ -886,8 +886,10 @@ function audioDataToMono(ad) {
   return mono;
 }
 
-// Percorso principale: lettura a pezzi del contenitore MP4 + decodifica WebCodecs
-async function videoToMp3Streaming(file, writer, onProgress) {
+// Percorso principale: lettura a pezzi del contenitore MP4 + decodifica WebCodecs.
+// Decodifica TUTTE le tracce audio (OBS può registrare audio del PC e microfono
+// su tracce separate) e restituisce per ciascuna il segnale mono a 16 kHz.
+async function videoToPcmTracks(file, onProgress, onStep) {
   const MP4Box = await loadMP4Box();
   const mp4 = MP4Box.createFile();
   const SLICE = 8 * 1024 * 1024;
@@ -907,73 +909,88 @@ async function videoToMp3Streaming(file, writer, onProgress) {
   while (!info && !parseError && offset < file.size) offset = await append(offset);
   if (!info) throw new Error('Contenitore video non leggibile' + (parseError ? ': ' + parseError : ''));
 
-  const track = info.audioTracks && info.audioTracks[0];
-  if (!track) throw new Error('NO_AUDIO');
-  const durationSec = (track.duration / track.timescale) || (info.duration / info.timescale) || 0;
-  const totalSamples = track.nb_samples;
-  const entry = mp4.getTrackById(track.id).mdia.minf.stbl.stsd.entries[0];
-  let description;
-  try { description = entry.esds.esd.descs[0].descs[0].data; } catch {}
-  const config = {
-    codec: track.codec,
-    sampleRate: track.audio.sample_rate,
-    numberOfChannels: track.audio.channel_count,
-    ...(description ? { description } : {})
-  };
-  const sup = await AudioDecoder.isConfigSupported(config);
-  if (!sup.supported) throw new Error('UNSUPPORTED_CODEC ' + track.codec);
+  const audioTracks = info.audioTracks || [];
+  if (!audioTracks.length) throw new Error('NO_AUDIO');
+  onStep(`Tracce audio nel video: ${audioTracks.length}`, 'done');
+  const durationSec = info.duration / info.timescale || 0;
 
-  // 2) Decodifica l'audio man mano che arrivano i dati
-  let resampler = null, decodedSec = 0, extracted = 0, nextSample = 0;
-  const decoder = new AudioDecoder({
-    output: ad => {
-      try {
-        if (!resampler) resampler = new MonoResampler(ad.sampleRate);
-        writer.write(resampler.process(audioDataToMono(ad)));
-        decodedSec = (ad.timestamp + ad.duration) / 1e6;
-      } catch (e) { failure = e; }
-      finally { ad.close(); }
-    },
-    error: e => { failure = e; }
-  });
-  decoder.configure(config);
-  mp4.onSamples = (id, user, samples) => {
+  // 2) Un decoder per ogni traccia audio decodificabile
+  const states = [];
+  for (const [ti, track] of audioTracks.entries()) {
+    const entry = mp4.getTrackById(track.id).mdia.minf.stbl.stsd.entries[0];
+    let description;
+    try { description = entry.esds.esd.descs[0].descs[0].data; } catch {}
+    const config = {
+      codec: track.codec,
+      sampleRate: track.audio.sample_rate,
+      numberOfChannels: track.audio.channel_count,
+      ...(description ? { description } : {})
+    };
+    let ok = false;
+    try { ok = (await AudioDecoder.isConfigSupported(config)).supported; } catch {}
+    if (!ok) { onStep(`Traccia ${ti + 1}: formato ${track.codec} non supportato, saltata`, 'done'); continue; }
+    const st = { track, total: track.nb_samples, next: 0, chunks: [], len: 0, resampler: null, decodedSec: 0 };
+    st.decoder = new AudioDecoder({
+      output: ad => {
+        try {
+          if (!st.resampler) st.resampler = new MonoResampler(ad.sampleRate);
+          const out = st.resampler.process(audioDataToMono(ad));
+          st.chunks.push(out); st.len += out.length;
+          st.decodedSec = (ad.timestamp + ad.duration) / 1e6;
+        } catch (e) { failure = e; }
+        finally { ad.close(); }
+      },
+      error: e => { failure = e; }
+    });
+    st.decoder.configure(config);
+    mp4.setExtractionOptions(track.id, st, { nbSamples: 500 });
+    states.push(st);
+  }
+  if (!states.length) throw new Error('UNSUPPORTED_CODEC');
+
+  mp4.onSamples = (id, st, samples) => {
     for (const s of samples) {
-      if (s.number < nextSample) continue; // mp4box può riconsegnare campioni già letti
-      nextSample = s.number + 1;
-      decoder.decode(new EncodedAudioChunk({
+      if (s.number < st.next) continue; // mp4box può riconsegnare campioni già letti
+      st.next = s.number + 1;
+      st.decoder.decode(new EncodedAudioChunk({
         type: 'key',
         timestamp: Math.round(s.cts * 1e6 / s.timescale),
         duration: Math.round(s.duration * 1e6 / s.timescale),
         data: s.data
       }));
     }
-    extracted = nextSample;
     mp4.releaseUsedSamples(id, samples[samples.length - 1].number + 1);
   };
-  mp4.setExtractionOptions(track.id, null, { nbSamples: 500 });
   mp4.start();
   const sk = mp4.seek(0, true);
   offset = (sk && typeof sk.offset === 'number') ? sk.offset : 0;
 
-  while (extracted < totalSamples && offset < file.size) {
+  const allDone = () => states.every(st => st.next >= st.total);
+  while (!allDone() && offset < file.size) {
     if (failure) throw failure;
     offset = await append(offset);
-    while (decoder.decodeQueueSize > 100) await new Promise(r => setTimeout(r, 5));
-    onProgress(durationSec ? Math.min(decodedSec / durationSec, 1) : offset / file.size);
+    while (states.some(st => st.decoder.decodeQueueSize > 100)) await new Promise(r => setTimeout(r, 5));
+    const dec = Math.min(...states.map(st => st.decodedSec));
+    onProgress(durationSec ? Math.min(dec / durationSec, 1) : offset / file.size);
     await new Promise(r => setTimeout(r, 0));
   }
   mp4.flush();
-  await decoder.flush();
-  decoder.close();
+  for (const st of states) { await st.decoder.flush(); st.decoder.close(); }
   if (failure) throw failure;
-  if (extracted === 0) throw new Error('Nessun campione audio estratto');
   onProgress(1);
-  return durationSec;
+
+  const tracks = states.map(st => {
+    const pcm = new Float32Array(st.len); let o = 0;
+    for (const c of st.chunks) { pcm.set(c, o); o += c.length; }
+    st.chunks = null;
+    return pcm;
+  }).filter(p => p.length);
+  if (!tracks.length) throw new Error('Nessun campione audio estratto');
+  return { tracks, duration: durationSec };
 }
 
-// Percorso di riserva: decodifica completa nel browser, già a 16 kHz
-async function videoToMp3Fallback(file, writer) {
+// Percorso di riserva: decodifica completa nel browser (solo la prima traccia)
+async function videoToPcmFallback(file) {
   const arrayBuf = await file.arrayBuffer();
   let ctx;
   try { ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: VIDEO_SR }); }
@@ -982,62 +999,93 @@ async function videoToMp3Fallback(file, writer) {
   try { ab = await ctx.decodeAudioData(arrayBuf); }
   finally { ctx.close(); }
   const ch = ab.numberOfChannels, n = ab.length;
-  const resampler = new MonoResampler(ab.sampleRate);
-  const BLOCK = VIDEO_SR * 30;
-  const chans = Array.from({ length: ch }, (_, c) => ab.getChannelData(c));
-  for (let i = 0; i < n; i += BLOCK) {
-    const end = Math.min(i + BLOCK, n);
-    const mono = new Float32Array(end - i);
-    for (let c = 0; c < ch; c++) { const d = chans[c]; for (let k = i; k < end; k++) mono[k - i] += d[k] / ch; }
-    writer.write(resampler.process(mono));
-    $('prog-label').textContent = `Codifica audio del video: ${Math.round(end / n * 100)}%`;
-    await new Promise(r => setTimeout(r, 0));
-  }
-  return ab.duration;
+  const mono = new Float32Array(n);
+  for (let c = 0; c < ch; c++) { const d = ab.getChannelData(c); for (let k = 0; k < n; k++) mono[k] += d[k] / ch; }
+  const pcm = ab.sampleRate === VIDEO_SR ? mono : new MonoResampler(ab.sampleRate).process(mono);
+  return { tracks: [pcm], duration: ab.duration };
+}
+
+function levelDb(pcm) {
+  let sum = 0, peak = 0;
+  const step = Math.max(1, Math.floor(pcm.length / 2e6)); // campionamento per velocità
+  let n = 0;
+  for (let i = 0; i < pcm.length; i += step) { const v = pcm[i]; sum += v * v; n++; const a = Math.abs(v); if (a > peak) peak = a; }
+  const rms = Math.sqrt(sum / Math.max(n, 1));
+  return { rms, peak, rmsDb: rms > 0 ? 20 * Math.log10(rms) : -120 };
 }
 
 async function convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep) {
-  onStep(`Video rilevato (${formatBytes(file.size)}): estrazione della traccia audio`, 'done');
+  onStep(`Video rilevato (${formatBytes(file.size)}): estrazione dell'audio`, 'done');
   onStep('Caricamento encoder MP3…', 'active', 'lame-step');
   let lame;
   try { lame = await loadLame(); }
   catch (e) { throw new Error('Impossibile caricare encoder MP3. Controlla la connessione internet.'); }
   markStep('lame-step', 'done');
 
-  // Per la voce a 16 kHz mono 48 kbps è già più che sufficiente
-  const kbps = Math.min(bitrateKbps, 48);
-  const baseName = file.name.replace(/\.[^.]+$/, '');
-  const makeWriter = () => new Mp3ChunkWriter(lame, kbps, chunkSizeBytes, baseName,
-    (f, n) => onStep(`Parte ${n}: ${formatBytes(f.size)}`, 'done'));
-
-  let writer = makeWriter(), duration = 0;
-  onStep('Estrazione e conversione audio dal video…', 'active', 'video-step');
-  const canStream = 'AudioDecoder' in window && 'EncodedAudioChunk' in window;
-  let streamed = false;
-  if (canStream) {
+  onStep('Estrazione audio dal video…', 'active', 'video-step');
+  let res = null;
+  if ('AudioDecoder' in window && 'EncodedAudioChunk' in window) {
     try {
-      duration = await videoToMp3Streaming(file, writer, pct => {
+      res = await videoToPcmTracks(file, pct => {
         $('prog-label').textContent = `Estrazione audio dal video: ${Math.round(pct * 100)}%`;
-      });
-      streamed = true;
+      }, onStep);
     } catch (e) {
-      if (e && e.message === 'NO_AUDIO') { markStep('video-step', 'error'); throw new Error('Il video non contiene una traccia audio.'); }
+      if (e && e.message === 'NO_AUDIO') { markStep('video-step', 'error'); throw new Error('Il video non contiene tracce audio.'); }
       console.warn('Estrazione in streaming non riuscita, uso il metodo alternativo:', e);
-      writer = makeWriter();
     }
   }
-  if (!streamed) {
-    try { duration = await videoToMp3Fallback(file, writer); }
+  if (!res) {
+    try { res = await videoToPcmFallback(file); }
     catch (e) {
       markStep('video-step', 'error');
-      throw new Error('Non riesco a leggere l\'audio di questo video. Prova con Chrome o Edge aggiornati, oppure esporta il video in MP4 (H.264/AAC).');
+      throw new Error('Non riesco a leggere l\'audio di questo video. Prova con Chrome o Edge aggiornati.');
     }
   }
-  const chunks = writer.finish();
   markStep('video-step', 'done');
+
+  // Livello di ogni traccia: le tracce mute vengono scartate, le altre mescolate
+  const levels = res.tracks.map(levelDb);
+  levels.forEach((l, i) => onStep(`Traccia audio ${i + 1}: livello ${l.rmsDb.toFixed(0)} dB${l.rmsDb < -60 ? ' (praticamente muta)' : ''}`, 'done'));
+  let use = res.tracks.map((t, i) => i).filter(i => levels[i].rmsDb >= -60);
+  if (!use.length) {
+    const best = levels.reduce((b, l, i) => l.rms > levels[b].rms ? i : b, 0);
+    use = [best];
+    onStep('Attenzione: tutte le tracce sono quasi mute, provo ad amplificare la più forte', 'done');
+  }
+  const len = Math.max(...use.map(i => res.tracks[i].length));
+  let mix;
+  if (use.length === 1) mix = res.tracks[use[0]];
+  else {
+    mix = new Float32Array(len);
+    for (const i of use) { const t = res.tracks[i]; for (let k = 0; k < t.length; k++) mix[k] += t[k]; }
+    onStep(`Mescolate ${use.length} tracce audio`, 'done');
+  }
+  res.tracks = null;
+
+  // Normalizzazione: porta il picco a ~0,8 (amplificazione massima 30x)
+  let peak = 0; for (let k = 0; k < mix.length; k++) { const a = Math.abs(mix[k]); if (a > peak) peak = a; }
+  const gain = peak > 0 ? Math.min(0.8 / peak, 30) : 1;
+  if (gain > 1.5) onStep(`Volume basso: amplificato ${gain.toFixed(1)}x`, 'done');
+
+  const kbps = Math.min(bitrateKbps, 48); // per la voce a 16 kHz mono è più che sufficiente
+  const baseName = file.name.replace(/\.[^.]+$/, '');
+  const writer = new Mp3ChunkWriter(lame, kbps, chunkSizeBytes, baseName,
+    (f, n) => onStep(`Parte ${n}: ${formatBytes(f.size)}`, 'done'));
+  onStep('Codifica MP3…', 'active', 'encode-v-step');
+  const BLOCK = VIDEO_SR * 20;
+  for (let i = 0; i < mix.length; i += BLOCK) {
+    const end = Math.min(i + BLOCK, mix.length);
+    const part = mix.slice(i, end);
+    if (gain !== 1) for (let k = 0; k < part.length; k++) part[k] *= gain;
+    writer.write(part);
+    $('prog-label').textContent = `Codifica MP3: ${Math.round(end / mix.length * 100)}%`;
+    await new Promise(r => setTimeout(r, 0));
+  }
+  const chunks = writer.finish();
+  markStep('encode-v-step', 'done');
   if (!chunks.length) throw new Error('Il video non contiene audio utilizzabile.');
-  const min = duration ? ` · ${(duration / 60).toFixed(1)} min` : '';
-  onStep(`Audio estratto${min} · ${chunks.length > 1 ? chunks.length + ' parti MP3 pronte' : '1 parte MP3 pronta'}`, 'done');
+  const min = res.duration ? ` · ${(res.duration / 60).toFixed(1)} min` : '';
+  onStep(`Audio pronto${min} · ${chunks.length > 1 ? chunks.length + ' parti MP3' : '1 parte MP3'}`, 'done');
   return chunks;
 }
 
