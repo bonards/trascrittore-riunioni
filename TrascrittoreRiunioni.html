@@ -912,7 +912,11 @@ async function videoToPcmTracks(file, onProgress, onStep) {
   const audioTracks = info.audioTracks || [];
   if (!audioTracks.length) throw new Error('NO_AUDIO');
   onStep(`Tracce audio nel video: ${audioTracks.length}`, 'done');
-  const durationSec = info.duration / info.timescale || 0;
+  // OBS (Hybrid MP4) e altri registratori salvano video "a frammenti":
+  // l'indice iniziale non elenca i campioni, quindi si legge il file fino in fondo
+  const fragmented = !!info.isFragmented || audioTracks.some(t => !t.nb_samples);
+  const durationSec = (info.duration / info.timescale) ||
+    (info.fragment_duration && info.timescale ? info.fragment_duration / info.timescale : 0);
 
   // 2) Un decoder per ogni traccia audio decodificabile
   const states = [];
@@ -965,19 +969,20 @@ async function videoToPcmTracks(file, onProgress, onStep) {
   const sk = mp4.seek(0, true);
   offset = (sk && typeof sk.offset === 'number') ? sk.offset : 0;
 
-  const allDone = () => states.every(st => st.next >= st.total);
+  const allDone = () => !fragmented && states.every(st => st.next >= st.total);
   while (!allDone() && offset < file.size) {
     if (failure) throw failure;
     offset = await append(offset);
     while (states.some(st => st.decoder.decodeQueueSize > 100)) await new Promise(r => setTimeout(r, 5));
     const dec = Math.min(...states.map(st => st.decodedSec));
-    onProgress(durationSec ? Math.min(dec / durationSec, 1) : offset / file.size);
+    onProgress(durationSec && !fragmented ? Math.min(dec / durationSec, 1) : offset / file.size);
     await new Promise(r => setTimeout(r, 0));
   }
   mp4.flush();
   for (const st of states) { await st.decoder.flush(); st.decoder.close(); }
   if (failure) throw failure;
   onProgress(1);
+  const decodedDur = Math.max(...states.map(st => st.decodedSec));
 
   const tracks = states.map(st => {
     const pcm = new Float32Array(st.len); let o = 0;
@@ -986,7 +991,7 @@ async function videoToPcmTracks(file, onProgress, onStep) {
     return pcm;
   }).filter(p => p.length);
   if (!tracks.length) throw new Error('Nessun campione audio estratto');
-  return { tracks, duration: durationSec };
+  return { tracks, duration: Math.max(durationSec, decodedDur) };
 }
 
 // Percorso di riserva: decodifica completa nel browser (solo la prima traccia)
