@@ -969,7 +969,9 @@ async function videoToPcmTracks(file, onProgress, onStep) {
   const sk = mp4.seek(0, true);
   offset = (sk && typeof sk.offset === 'number') ? sk.offset : 0;
 
-  const allDone = () => !fragmented && states.every(st => st.next >= st.total);
+  // Si legge sempre il file fino in fondo: alcuni registratori (es. OBS) scrivono
+  // indici incompleti, e fermarsi prima farebbe perdere audio
+  const allDone = () => false;
   while (!allDone() && offset < file.size) {
     if (failure) throw failure;
     offset = await append(offset);
@@ -983,6 +985,7 @@ async function videoToPcmTracks(file, onProgress, onStep) {
   if (failure) throw failure;
   onProgress(1);
   const decodedDur = Math.max(...states.map(st => st.decodedSec));
+  onStep(`Diagnostica: frammentato ${fragmented ? 'sì' : 'no'} · campioni indice ${states.map(st => st.total).join('/')} · letti ${states.map(st => st.next).join('/')} · audio ${(Math.max(...states.map(st => st.len)) / VIDEO_SR / 60).toFixed(1)} min`, 'done');
 
   const tracks = states.map(st => {
     const pcm = new Float32Array(st.len); let o = 0;
@@ -991,7 +994,7 @@ async function videoToPcmTracks(file, onProgress, onStep) {
     return pcm;
   }).filter(p => p.length);
   if (!tracks.length) throw new Error('Nessun campione audio estratto');
-  return { tracks, duration: Math.max(durationSec, decodedDur) };
+  return { tracks, duration: durationSec || decodedDur, streamed: true };
 }
 
 // Percorso di riserva: decodifica completa nel browser (solo la prima traccia)
@@ -1037,6 +1040,23 @@ async function convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep
     } catch (e) {
       if (e && e.message === 'NO_AUDIO') { markStep('video-step', 'error'); throw new Error('Il video non contiene tracce audio.'); }
       console.warn('Estrazione in streaming non riuscita, uso il metodo alternativo:', e);
+    }
+  }
+  // Se l'audio estratto è molto più corto del video, riprova col decodificatore di Chrome
+  if (res && res.duration > 30) {
+    const got = Math.max(...res.tracks.map(t => t.length)) / VIDEO_SR;
+    if (got < res.duration * 0.9) {
+      onStep(`Estratti solo ${(got / 60).toFixed(1)} min su ${(res.duration / 60).toFixed(1)}: riprovo con il decodificatore di Chrome…`, 'active', 'retry-step');
+      try {
+        const alt = await videoToPcmFallback(file);
+        const altGot = alt.tracks[0].length / VIDEO_SR;
+        if (altGot > got) { res = alt; onStep(`Decodificatore di Chrome: ${(altGot / 60).toFixed(1)} min di audio`, 'done'); }
+        else onStep('Il decodificatore di Chrome non ha trovato più audio', 'done');
+      } catch (e) {
+        console.warn('Fallback decodeAudioData non riuscito:', e);
+        onStep('Il decodificatore di Chrome non è riuscito a leggere il file (troppo grande?)', 'done');
+      }
+      markStep('retry-step', 'done');
     }
   }
   if (!res) {
