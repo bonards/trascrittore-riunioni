@@ -221,11 +221,11 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
   <div class="sep-or"><span>oppure carica un file</span></div>
 
   <div class="drop-zone" id="drop-zone">
-    <input type="file" id="file-input" accept="audio/*,video/*,.wav,.mp3,.mp4,.m4a,.webm,.ogg,.flac,.aac,.zip" multiple onchange="onFilesSelected(this.files)">
+    <input type="file" id="file-input" accept="audio/*,video/*,.wav,.mp3,.mp4,.m4v,.mov,.m4a,.webm,.ogg,.flac,.aac,.zip" multiple onchange="onFilesSelected(this.files)">
     <span class="drop-ico">📂</span>
-    <div class="drop-title">Carica file audio</div>
-    <div class="drop-sub">WAV, MP3, M4A, MP4, OGG, FLAC, AAC · qualsiasi durata · convertito automaticamente</div>
-    <div class="drop-sub2">Puoi selezionare più file contemporaneamente, o caricare uno ZIP con tutti i file audio</div>
+    <div class="drop-title">Carica file audio o video</div>
+    <div class="drop-sub">Audio: WAV, MP3, M4A, OGG, FLAC, AAC · Video: MP4, MOV, M4V · qualsiasi durata · convertito automaticamente</div>
+    <div class="drop-sub2">Puoi selezionare più file contemporaneamente, o caricare uno ZIP con tutti i file. Dai video viene estratto solo l'audio.</div>
     <div class="drop-file-info" id="file-info" style="display:none"></div>
   </div>
 
@@ -503,7 +503,7 @@ async function onFilesSelected(files) {
 
 function isAudioFile(file) {
   const ext = file.name.split('.').pop().toLowerCase();
-  const audioExts = ['wav','mp3','mp4','m4a','webm','ogg','flac','aac','wma','opus','mpeg'];
+  const audioExts = ['wav','mp3','mp4','m4v','mov','m4a','webm','ogg','flac','aac','wma','opus','mpeg'];
   return audioExts.includes(ext) || file.type.startsWith('audio/') || file.type.startsWith('video/');
 }
 
@@ -572,7 +572,7 @@ async function extractZip(zipFile) {
     const JSZip = await loadJSZip();
     const zip   = await JSZip.loadAsync(zipFile);
     let count   = 0;
-    const audioExts = ['wav','mp3','mp4','m4a','webm','ogg','flac','aac','wma','opus'];
+    const audioExts = ['wav','mp3','mp4','m4v','mov','m4a','webm','ogg','flac','aac','wma','opus'];
     for (const [path, entry] of Object.entries(zip.files)) {
       if (entry.dir) continue;
       const ext = path.split('.').pop().toLowerCase();
@@ -616,6 +616,8 @@ async function loadLame() {
 }
 
 async function convertToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep) {
+  // Video (MP4/MOV/M4V): estrae solo la traccia audio
+  if (isVideoFile(file)) return convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep);
   // Se è già MP3 (o M4A/AAC) e sta sotto il limite, mandalo diretto senza ricodificare
   const ext = file.name.split('.').pop().toLowerCase();
   if (['mp3','m4a','aac'].includes(ext) && file.size <= chunkSizeBytes) {
@@ -729,6 +731,267 @@ function pcmToInt16(floatArr, start, end) {
   return out;
 }
 
+// ── VIDEO (MP4 / MOV / M4V) → AUDIO ───────────────────────────────────
+// Dal video si estrae solo la traccia audio, letta a pezzi (senza caricare
+// l'intero file in memoria), convertita in MP3 mono 16 kHz: è il formato
+// nativo di Whisper, quindi nessuna perdita di qualità per la trascrizione.
+const VIDEO_EXTS = ['mp4','mov','m4v','mpeg4'];
+const VIDEO_SR   = 16000;
+
+function isVideoFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  return VIDEO_EXTS.includes(ext) || (file.type || '').startsWith('video/');
+}
+
+async function loadMP4Box() {
+  if (window.MP4Box) return window.MP4Box;
+  return new Promise((resolve, reject) => {
+    const s = document.createElement('script');
+    s.src = 'https://cdn.jsdelivr.net/npm/mp4box@0.5.2/dist/mp4box.all.min.js';
+    s.onload = () => resolve(window.MP4Box);
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+}
+
+// Scrive MP3 mono a pezzi: quando un pezzo raggiunge la dimensione massima
+// ne apre uno nuovo. Riceve campioni float mono a VIDEO_SR.
+class Mp3ChunkWriter {
+  constructor(lame, kbps, chunkSizeBytes, baseName, onChunk) {
+    this.lame = lame; this.kbps = kbps; this.baseName = baseName; this.onChunk = onChunk;
+    this.samplesPerChunk = Math.floor(chunkSizeBytes / (kbps * 125)) * VIDEO_SR;
+    this.chunks = []; this.pending = new Int16Array(1152); this.pendLen = 0;
+    this.totalSamples = 0; this._open();
+  }
+  _open() { this.enc = new this.lame.Mp3Encoder(1, VIDEO_SR, this.kbps); this.parts = []; this.inChunk = 0; }
+  _close() {
+    const fl = this.enc.flush(); if (fl.length) this.parts.push(fl);
+    const size = this.parts.reduce((s, p) => s + p.length, 0);
+    if (!size) return;
+    const data = new Uint8Array(size); let off = 0;
+    for (const p of this.parts) { data.set(p, off); off += p.length; }
+    const n = this.chunks.length + 1;
+    const f = new File([data], `${this.baseName}_part${String(n).padStart(3,'0')}.mp3`, { type: 'audio/mpeg' });
+    this.chunks.push(f); this.onChunk && this.onChunk(f, n);
+  }
+  write(floatMono) {
+    for (let i = 0; i < floatMono.length; i++) {
+      const s = Math.max(-1, Math.min(1, floatMono[i]));
+      this.pending[this.pendLen++] = s < 0 ? s * 0x8000 : s * 0x7FFF;
+      if (this.pendLen === 1152) this._flushBlock();
+    }
+  }
+  _flushBlock() {
+    const out = this.enc.encodeBuffer(this.pending.subarray(0, this.pendLen));
+    if (out.length) this.parts.push(out);
+    this.inChunk += this.pendLen; this.totalSamples += this.pendLen; this.pendLen = 0;
+    if (this.inChunk >= this.samplesPerChunk) { this._close(); this._open(); }
+  }
+  finish() {
+    if (this.pendLen) this._flushBlock();
+    if (this.inChunk > 0) this._close();
+    return this.chunks;
+  }
+}
+
+// Ricampionamento in streaming (qualsiasi frequenza → 16 kHz) con media
+// sui campioni della finestra, che fa da filtro anti-aliasing per la voce.
+class MonoResampler {
+  constructor(inRate) { this.ratio = inRate / VIDEO_SR; this.pos = 0; this.carry = new Float32Array(0); }
+  process(input) {
+    let buf = input;
+    if (this.carry.length) { buf = new Float32Array(this.carry.length + input.length); buf.set(this.carry); buf.set(input, this.carry.length); }
+    if (this.ratio === 1) { this.carry = new Float32Array(0); return buf; }
+    const out = []; const r = this.ratio;
+    let p = this.pos;
+    while (p + r <= buf.length) {
+      const a = Math.floor(p), b = Math.max(a + 1, Math.floor(p + r));
+      let s = 0; for (let k = a; k < b; k++) s += buf[k];
+      out.push(s / (b - a)); p += r;
+    }
+    const keep = Math.floor(p);
+    this.carry = buf.slice(keep); this.pos = p - keep;
+    return Float32Array.from(out);
+  }
+}
+
+function audioDataToMono(ad) {
+  const n = ad.numberOfFrames, ch = ad.numberOfChannels;
+  const mono = new Float32Array(n);
+  const tmp = new Float32Array(n);
+  const planar = ad.format && ad.format.endsWith('-planar');
+  if (planar) {
+    for (let c = 0; c < ch; c++) {
+      ad.copyTo(tmp, { planeIndex: c, format: 'f32-planar' });
+      for (let i = 0; i < n; i++) mono[i] += tmp[i] / ch;
+    }
+  } else {
+    const inter = new Float32Array(n * ch);
+    try { ad.copyTo(inter, { planeIndex: 0, format: 'f32' }); }
+    catch { // alcuni browser convertono solo verso planar
+      for (let c = 0; c < ch; c++) { ad.copyTo(tmp, { planeIndex: c, format: 'f32-planar' }); for (let i = 0; i < n; i++) mono[i] += tmp[i] / ch; }
+      return mono;
+    }
+    for (let i = 0; i < n; i++) { let s = 0; for (let c = 0; c < ch; c++) s += inter[i * ch + c]; mono[i] = s / ch; }
+  }
+  return mono;
+}
+
+// Percorso principale: lettura a pezzi del contenitore MP4 + decodifica WebCodecs
+async function videoToMp3Streaming(file, writer, onProgress) {
+  const MP4Box = await loadMP4Box();
+  const mp4 = MP4Box.createFile();
+  const SLICE = 8 * 1024 * 1024;
+  let info = null, parseError = null, failure = null;
+  mp4.onError = e => { parseError = e; };
+  mp4.onReady = i => { info = i; };
+
+  const append = async off => {
+    const buf = await file.slice(off, off + SLICE).arrayBuffer();
+    buf.fileStart = off;
+    const next = mp4.appendBuffer(buf);
+    return (typeof next === 'number' && next > off) ? next : off + buf.byteLength;
+  };
+
+  // 1) Legge solo quanto serve per trovare l'indice del video (anche se è in fondo)
+  let offset = 0;
+  while (!info && !parseError && offset < file.size) offset = await append(offset);
+  if (!info) throw new Error('Contenitore video non leggibile' + (parseError ? ': ' + parseError : ''));
+
+  const track = info.audioTracks && info.audioTracks[0];
+  if (!track) throw new Error('NO_AUDIO');
+  const durationSec = (track.duration / track.timescale) || (info.duration / info.timescale) || 0;
+  const totalSamples = track.nb_samples;
+  const entry = mp4.getTrackById(track.id).mdia.minf.stbl.stsd.entries[0];
+  let description;
+  try { description = entry.esds.esd.descs[0].descs[0].data; } catch {}
+  const config = {
+    codec: track.codec,
+    sampleRate: track.audio.sample_rate,
+    numberOfChannels: track.audio.channel_count,
+    ...(description ? { description } : {})
+  };
+  const sup = await AudioDecoder.isConfigSupported(config);
+  if (!sup.supported) throw new Error('UNSUPPORTED_CODEC ' + track.codec);
+
+  // 2) Decodifica l'audio man mano che arrivano i dati
+  let resampler = null, decodedSec = 0, extracted = 0, nextSample = 0;
+  const decoder = new AudioDecoder({
+    output: ad => {
+      try {
+        if (!resampler) resampler = new MonoResampler(ad.sampleRate);
+        writer.write(resampler.process(audioDataToMono(ad)));
+        decodedSec = (ad.timestamp + ad.duration) / 1e6;
+      } catch (e) { failure = e; }
+      finally { ad.close(); }
+    },
+    error: e => { failure = e; }
+  });
+  decoder.configure(config);
+  mp4.onSamples = (id, user, samples) => {
+    for (const s of samples) {
+      if (s.number < nextSample) continue; // mp4box può riconsegnare campioni già letti
+      nextSample = s.number + 1;
+      decoder.decode(new EncodedAudioChunk({
+        type: 'key',
+        timestamp: Math.round(s.cts * 1e6 / s.timescale),
+        duration: Math.round(s.duration * 1e6 / s.timescale),
+        data: s.data
+      }));
+    }
+    extracted = nextSample;
+    mp4.releaseUsedSamples(id, samples[samples.length - 1].number + 1);
+  };
+  mp4.setExtractionOptions(track.id, null, { nbSamples: 500 });
+  mp4.start();
+  const sk = mp4.seek(0, true);
+  offset = (sk && typeof sk.offset === 'number') ? sk.offset : 0;
+
+  while (extracted < totalSamples && offset < file.size) {
+    if (failure) throw failure;
+    offset = await append(offset);
+    while (decoder.decodeQueueSize > 100) await new Promise(r => setTimeout(r, 5));
+    onProgress(durationSec ? Math.min(decodedSec / durationSec, 1) : offset / file.size);
+    await new Promise(r => setTimeout(r, 0));
+  }
+  mp4.flush();
+  await decoder.flush();
+  decoder.close();
+  if (failure) throw failure;
+  if (extracted === 0) throw new Error('Nessun campione audio estratto');
+  onProgress(1);
+  return durationSec;
+}
+
+// Percorso di riserva: decodifica completa nel browser, già a 16 kHz
+async function videoToMp3Fallback(file, writer) {
+  const arrayBuf = await file.arrayBuffer();
+  let ctx;
+  try { ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: VIDEO_SR }); }
+  catch { ctx = new (window.AudioContext || window.webkitAudioContext)(); }
+  let ab;
+  try { ab = await ctx.decodeAudioData(arrayBuf); }
+  finally { ctx.close(); }
+  const ch = ab.numberOfChannels, n = ab.length;
+  const resampler = new MonoResampler(ab.sampleRate);
+  const BLOCK = VIDEO_SR * 30;
+  const chans = Array.from({ length: ch }, (_, c) => ab.getChannelData(c));
+  for (let i = 0; i < n; i += BLOCK) {
+    const end = Math.min(i + BLOCK, n);
+    const mono = new Float32Array(end - i);
+    for (let c = 0; c < ch; c++) { const d = chans[c]; for (let k = i; k < end; k++) mono[k - i] += d[k] / ch; }
+    writer.write(resampler.process(mono));
+    $('prog-label').textContent = `Codifica audio del video: ${Math.round(end / n * 100)}%`;
+    await new Promise(r => setTimeout(r, 0));
+  }
+  return ab.duration;
+}
+
+async function convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep) {
+  onStep(`Video rilevato (${formatBytes(file.size)}): estrazione della traccia audio`, 'done');
+  onStep('Caricamento encoder MP3…', 'active', 'lame-step');
+  let lame;
+  try { lame = await loadLame(); }
+  catch (e) { throw new Error('Impossibile caricare encoder MP3. Controlla la connessione internet.'); }
+  markStep('lame-step', 'done');
+
+  // Per la voce a 16 kHz mono 48 kbps è già più che sufficiente
+  const kbps = Math.min(bitrateKbps, 48);
+  const baseName = file.name.replace(/\.[^.]+$/, '');
+  const makeWriter = () => new Mp3ChunkWriter(lame, kbps, chunkSizeBytes, baseName,
+    (f, n) => onStep(`Parte ${n}: ${formatBytes(f.size)}`, 'done'));
+
+  let writer = makeWriter(), duration = 0;
+  onStep('Estrazione e conversione audio dal video…', 'active', 'video-step');
+  const canStream = 'AudioDecoder' in window && 'EncodedAudioChunk' in window;
+  let streamed = false;
+  if (canStream) {
+    try {
+      duration = await videoToMp3Streaming(file, writer, pct => {
+        $('prog-label').textContent = `Estrazione audio dal video: ${Math.round(pct * 100)}%`;
+      });
+      streamed = true;
+    } catch (e) {
+      if (e && e.message === 'NO_AUDIO') { markStep('video-step', 'error'); throw new Error('Il video non contiene una traccia audio.'); }
+      console.warn('Estrazione in streaming non riuscita, uso il metodo alternativo:', e);
+      writer = makeWriter();
+    }
+  }
+  if (!streamed) {
+    try { duration = await videoToMp3Fallback(file, writer); }
+    catch (e) {
+      markStep('video-step', 'error');
+      throw new Error('Non riesco a leggere l\'audio di questo video. Prova con Chrome o Edge aggiornati, oppure esporta il video in MP4 (H.264/AAC).');
+    }
+  }
+  const chunks = writer.finish();
+  markStep('video-step', 'done');
+  if (!chunks.length) throw new Error('Il video non contiene audio utilizzabile.');
+  const min = duration ? ` · ${(duration / 60).toFixed(1)} min` : '';
+  onStep(`Audio estratto${min} · ${chunks.length > 1 ? chunks.length + ' parti MP3 pronte' : '1 parte MP3 pronta'}`, 'done');
+  return chunks;
+}
+
 // ── TRANSCRIBE ONE FILE ───────────────────────────────────────────────
 async function transcribeFile(qItem) {
   const groqKey     = getGroqKey();
@@ -765,7 +1028,7 @@ async function transcribeFile(qItem) {
   const total = chunks.length;
   const parts = [];
   const provider = modelOpt.startsWith('groq') ? 'Groq' : 'OpenAI';
-  addStep(`${provider}: ${total} parte${total>1?'i':''}`, 'done');
+  addStep(`${provider}: ${total} ${total>1?'parti':'parte'}`, 'done');
 
   for (let i = 0; i < total; i++) {
     const stepId = `api-step-${Date.now()}-${i}`;
