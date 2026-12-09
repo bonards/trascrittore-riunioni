@@ -1,0 +1,963 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>To Do List</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Mono:ital,wght@0,400;0,500&family=Syne:wght@400;500;600;700&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+:root {
+  --bg:            #EFEDE8;
+  --surface:       #FAFAF8;
+  --surface2:      #E8E5DF;
+  --border:        rgba(0,0,0,0.10);
+  --border-med:    rgba(0,0,0,0.16);
+  --text:          #181714;
+  --text-muted:    #6E6C65;
+  --text-faint:    #AAA89F;
+  --radius-sm:     8px;
+  --radius:        12px;
+  --radius-lg:     16px;
+
+  --c-ops:     #2B5BE0;
+  --c-ppv:     #0F8A5F;
+  --c-tec:     #C0390E;
+  --c-man:     #B07A0A;
+  --c-acq:     #6B43B8;
+  --c-sal:     #B83F72;
+  --c-tra:     #4A4840;
+  --c-dir:     #1C1870;
+
+  --tag-urg-bg:#FEF0EE; --tag-urg-tx:#8B3020; --tag-urg-bd:#F5C4B8;
+  --tag-inc-bg:#FEF7E8; --tag-inc-tx:#7A5010; --tag-inc-bd:#F5DFA0;
+  --tag-daf-bg:#EBF1FC; --tag-daf-tx:#1E3E80; --tag-daf-bd:#B8CCEF;
+  --tag-att-bg:#F0EFE9; --tag-att-tx:#4A4840; --tag-att-bd:#D0CEC6;
+  --tag-nota-bg:#F4EEFB; --tag-nota-tx:#5B3A8C; --tag-nota-bd:#D9C8F0;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+html { font-size: 14px; }
+
+body {
+  font-family: 'DM Sans', sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  min-height: 100vh;
+  line-height: 1.5;
+}
+
+/* ── HEADER ─────────────────────────────────── */
+.hd {
+  background: var(--text);
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 1.5rem;
+  position: sticky; top: 0; z-index: 200;
+}
+.hd-left { display: flex; align-items: center; gap: 10px; }
+.hd-logo {
+  width: 26px; height: 26px; border-radius: 6px;
+  background: #FFF; display: flex; align-items: center; justify-content: center;
+}
+.hd-logo span { font-family: 'DM Mono', monospace; font-size: 10px; font-weight: 500; color: var(--text); }
+.hd-title { font-family: 'Syne', sans-serif; font-size: 14px; font-weight: 600; color: #FFF; letter-spacing: 0.02em; }
+.hd-sub { font-size: 12px; color: rgba(255,255,255,0.35); margin-left: 6px; }
+.hd-right { font-family: 'DM Mono', monospace; font-size: 11px; color: rgba(255,255,255,0.35); }
+
+/* ── STATS BAR ───────────────────────────────── */
+.stats-bar {
+  display: flex;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.stat-cell {
+  flex: 1; padding: 12px 16px; text-align: center;
+  border-right: 1px solid var(--border);
+}
+.stat-cell:last-child { border-right: none; }
+.stat-n {
+  font-family: 'Syne', sans-serif; font-size: 22px; font-weight: 700;
+  color: var(--text); line-height: 1;
+}
+.stat-n.c-done { color: #1A7A42; }
+.stat-n.c-urg  { color: #C0390E; }
+.stat-n.c-pct  { font-size: 18px; }
+.stat-l { font-size: 10px; color: var(--text-faint); text-transform: uppercase; letter-spacing: 0.07em; margin-top: 2px; }
+
+/* ── TOOLBAR ─────────────────────────────────── */
+.toolbar {
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  padding: 10px 1.5rem;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.search-wrap { position: relative; }
+.search-wrap input {
+  padding: 6px 10px 6px 30px;
+  border: 1px solid var(--border-med); border-radius: var(--radius-sm);
+  background: var(--bg); font-family: 'DM Sans', sans-serif;
+  font-size: 12px; color: var(--text); outline: none; width: 200px;
+  transition: border-color .15s;
+}
+.search-wrap input:focus { border-color: var(--text); }
+.search-ico { position:absolute; left:9px; top:50%; transform:translateY(-50%); font-size:13px; opacity:.4; }
+.pills { display:flex; gap:6px; flex-wrap:wrap; align-items:center; }
+.pill {
+  padding: 4px 11px; border-radius: 20px; font-size: 11px; font-weight: 500;
+  border: 1px solid var(--border-med); background: var(--bg); color: var(--text-muted);
+  cursor: pointer; transition: all .15s; white-space: nowrap;
+  position: relative;
+}
+.pill:hover, .pill.on { background: var(--text); color: #FFF; border-color: var(--text); }
+.pill.on:not([data-f="all"])::after {
+  content:'✓'; font-size:9px; margin-left:5px; font-weight:700; opacity:.9;
+}
+.pill-dot { display:inline-block; width:6px; height:6px; border-radius:50%; margin-right:4px; vertical-align:middle; }
+.pill-sep { width:1px; height:18px; background:var(--border-med); margin:0 2px; }
+.tb-right { margin-left: auto; display:flex; gap:8px; }
+.btn-add {
+  display:flex; align-items:center; gap:4px;
+  padding: 6px 14px; border-radius: var(--radius-sm);
+  background: var(--text); color: #FFF; border: none;
+  font-family: 'DM Sans', sans-serif; font-size: 12px; font-weight: 500;
+  cursor: pointer; transition: opacity .15s;
+}
+.btn-add:hover { opacity: .8; }
+
+/* ── GRID ────────────────────────────────────── */
+.page { padding: 1.25rem 1.5rem 2rem; }
+
+.dept-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 14px;
+}
+
+/* ── DEPT COLUMN ─────────────────────────────── */
+.dept-col {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  display: flex; flex-direction: column;
+  min-height: 280px;
+}
+.dept-col-header {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface);
+}
+.dept-col-top {
+  display: flex; align-items: center; gap: 8px; margin-bottom: 6px;
+}
+.dept-stripe {
+  width: 4px; height: 28px; border-radius: 3px; flex-shrink: 0;
+}
+.dept-col-name {
+  font-family: 'Syne', sans-serif; font-size: 13px; font-weight: 700;
+  color: var(--text); flex: 1; line-height: 1.2;
+}
+.dept-col-count {
+  font-family: 'DM Mono', monospace; font-size: 11px;
+  color: var(--text-faint);
+}
+.dept-prog-row { display:flex; align-items:center; gap:8px; }
+.dept-prog-bar {
+  flex: 1; height: 3px; background: var(--surface2); border-radius: 2px; overflow:hidden;
+}
+.dept-prog-fill { height: 100%; border-radius: 2px; transition: width .5s; }
+.dept-prog-pct { font-family:'DM Mono',monospace; font-size:10px; color:var(--text-faint); }
+
+.dept-col-body {
+  flex: 1; padding: 10px 10px;
+  display: flex; flex-direction: column; gap: 6px;
+  overflow-y: auto; max-height: 420px;
+}
+.dept-col-body::-webkit-scrollbar { width:4px; }
+.dept-col-body::-webkit-scrollbar-thumb { background: var(--surface2); border-radius:2px; }
+
+/* ── TASK CARD ───────────────────────────────── */
+.task-card {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 10px;
+  display: flex; align-items: flex-start; gap: 8px;
+  transition: background .12s, border-color .12s, transform .12s;
+  position: relative;
+}
+.task-card:hover { background: #FFF; border-color: var(--border-med); transform: translateY(-1px); }
+.task-card.is-done { opacity: .45; }
+
+.task-card-cb {
+  margin-top: 2px; flex-shrink: 0;
+  width: 15px; height: 15px; border-radius: 4px;
+  border: 1.5px solid var(--border-med); appearance: none;
+  cursor: pointer; background: var(--surface); transition: all .12s; position:relative;
+}
+.task-card-cb:checked { background: var(--text); border-color: var(--text); }
+.task-card-cb:checked::after {
+  content:'✓'; position:absolute; top:-2px; left:1px;
+  font-size:10px; color:#FFF; font-weight:700;
+}
+
+.task-card-body { flex:1; min-width:0; }
+.task-card-text {
+  font-size: 12px; color: var(--text); line-height: 1.4;
+  word-break: break-word;
+}
+.task-card-text.done { text-decoration:line-through; color:var(--text-faint); }
+
+.task-card-foot { display:flex; align-items:center; gap:5px; margin-top:5px; flex-wrap:wrap; }
+.task-date { font-family:'DM Mono',monospace; font-size:10px; color:var(--text-faint); margin-left:2px; }
+
+.task-days { font-family:'DM Mono',monospace; font-size:10px; font-weight:500; color:var(--text-muted); background:var(--surface2); border-radius:8px; padding:1px 6px; }
+.tag {
+  display:inline-flex; align-items:center; gap:3px;
+  font-size:10px; font-weight:500; padding:2px 7px; border-radius:10px;
+  letter-spacing:.03em; border: 1px solid transparent;
+}
+.tag-dot { width:4px; height:4px; border-radius:50%; }
+.tag.urgente   { background:var(--tag-urg-bg); color:var(--tag-urg-tx); border-color:var(--tag-urg-bd); }
+.tag.urgente   .tag-dot { background:var(--tag-urg-tx); }
+.tag.in-corso  { background:var(--tag-inc-bg); color:var(--tag-inc-tx); border-color:var(--tag-inc-bd); }
+.tag.in-corso  .tag-dot { background:var(--tag-inc-tx); }
+.tag.da-fare   { background:var(--tag-daf-bg); color:var(--tag-daf-tx); border-color:var(--tag-daf-bd); }
+.tag.da-fare   .tag-dot { background:var(--tag-daf-tx); }
+.tag.in-attesa { background:var(--tag-att-bg); color:var(--tag-att-tx); border-color:var(--tag-att-bd); }
+.tag.in-attesa .tag-dot { background:var(--tag-att-tx); }
+.tag.nota      { background:var(--tag-nota-bg); color:var(--tag-nota-tx); border-color:var(--tag-nota-bd); }
+.tag.nota      .tag-dot { background:var(--tag-nota-tx); }
+.tag.completata { background:#E6F4EC; color:#1A7A42; border-color:#B5DEC5; }
+.tag.completata .tag-dot { background:#1A7A42; }
+
+.task-card-actions {
+  position:absolute; top:6px; right:6px;
+  display:flex; gap:2px;
+  opacity:0; transition:opacity .12s;
+}
+.task-card:hover .task-card-actions { opacity:1; }
+.tc-btn {
+  width:22px; height:22px; border-radius:5px; border:none;
+  background: var(--surface2); color:var(--text-muted);
+  cursor:pointer; font-size:11px; display:flex; align-items:center; justify-content:center;
+  transition: background .1s;
+}
+.tc-btn:hover { background:var(--border-med); }
+.tc-btn.del:hover { background:var(--tag-urg-bg); color:var(--tag-urg-tx); }
+
+.dept-add-btn {
+  margin: 4px 0 2px;
+  padding: 6px 10px;
+  border: 1px dashed var(--border-med); border-radius: var(--radius-sm);
+  background: transparent; color: var(--text-faint);
+  font-family:'DM Sans',sans-serif; font-size:11px;
+  cursor:pointer; text-align:left; width:100%;
+  transition: all .15s;
+}
+.dept-add-btn:hover { border-color:var(--text-muted); color:var(--text-muted); background:var(--bg); }
+
+.empty-col {
+  text-align:center; padding:1.5rem 0.5rem;
+  color:var(--text-faint); font-size:11px;
+}
+.empty-col-ico { font-size:20px; margin-bottom:4px; }
+
+/* ── MODAL ───────────────────────────────────── */
+.overlay {
+  display:none; position:fixed; inset:0;
+  background:rgba(0,0,0,.45); z-index:300;
+  align-items:center; justify-content:center;
+}
+.overlay.open { display:flex; }
+.modal {
+  background:var(--surface); border-radius:var(--radius-lg);
+  padding:1.5rem; width:420px; max-width:95vw;
+  box-shadow:0 24px 60px rgba(0,0,0,.18);
+}
+.modal-title { font-family:'Syne',sans-serif; font-size:16px; font-weight:700; margin-bottom:1.1rem; }
+.fg { margin-bottom:.875rem; }
+.fg label { font-size:10px; font-weight:600; color:var(--text-muted); text-transform:uppercase; letter-spacing:.07em; display:block; margin-bottom:4px; }
+.fi, .fs, .fta {
+  width:100%; padding:8px 11px;
+  border:1px solid var(--border-med); border-radius:var(--radius-sm);
+  font-family:'DM Sans',sans-serif; font-size:13px; color:var(--text);
+  background:var(--bg); outline:none; transition:border-color .15s;
+}
+.fi:focus, .fs:focus, .fta:focus { border-color:var(--text); }
+.fta { resize:vertical; min-height:64px; }
+.f2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
+.m-actions { display:flex; justify-content:flex-end; gap:8px; margin-top:1.1rem; }
+.btn-cancel {
+  padding:7px 15px; border-radius:var(--radius-sm); font-size:12px;
+  background:var(--bg); color:var(--text-muted); border:1px solid var(--border-med);
+  cursor:pointer; font-family:'DM Sans',sans-serif;
+}
+.btn-save {
+  padding:7px 18px; border-radius:var(--radius-sm); font-size:12px; font-weight:600;
+  background:var(--text); color:#FFF; border:none;
+  cursor:pointer; font-family:'DM Sans',sans-serif;
+}
+.btn-save:hover { opacity:.85; }
+
+/* ── FOOTER ──────────────────────────────────── */
+.footer {
+  border-top:1px solid var(--border); background:var(--surface);
+  padding:9px 1.5rem; display:flex; align-items:center; justify-content:space-between;
+}
+.footer-left { font-family:'DM Mono',monospace; font-size:10px; color:var(--text-faint); }
+.footer-btns { display:flex; gap:6px; }
+.btn-sm {
+  padding:4px 11px; border-radius:6px; font-size:11px; font-weight:500;
+  background:var(--bg); color:var(--text-muted); border:1px solid var(--border-med);
+  cursor:pointer; font-family:'DM Sans',sans-serif; transition:all .15s;
+}
+.btn-sm:hover { background:var(--text); color:#FFF; border-color:var(--text); }
+
+/* ── HIGHLIGHT ───────────────────────────────── */
+mark.hl { background:#FFE588; border-radius:2px; }
+
+/* ── RESPONSIVE ──────────────────────────────── */
+@media (max-width:900px) {
+  .dept-grid { grid-template-columns: repeat(2,1fr); }
+}
+@media (max-width:520px) {
+  .dept-grid { grid-template-columns: 1fr; }
+}
+
+/* ── ANIMATION ───────────────────────────────── */
+.dept-col { animation: rise .25s ease both; }
+@keyframes rise { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+.task-card { animation: pop .15s ease both; }
+@keyframes pop { from{opacity:0;transform:scale(.97)} to{opacity:1;transform:scale(1)} }
+
+/* ── SYNC ────────────────────────────────────── */
+.hd-right { display:flex; align-items:center; gap:12px; }
+.sync-st { font-family:'DM Mono',monospace; font-size:11px; color:rgba(255,255,255,0.55); }
+.sync-st.ok { color:#7FD9A6; } .sync-st.err { color:#FF9C8A; } .sync-st.busy { color:#F5DFA0; }
+.sync-btn { padding:4px 11px; border-radius:6px; font-size:11px; font-weight:500; background:rgba(255,255,255,.12); color:#FFF; border:1px solid rgba(255,255,255,.25); cursor:pointer; font-family:'DM Sans',sans-serif; }
+.sync-btn:hover { background:#FFF; color:var(--text); }
+.hint { margin:1rem 1.5rem 0; padding:10px 14px; border-radius:var(--radius-sm); background:#FEF7E8; border:1px solid #F5DFA0; color:#7A5010; font-size:12px; line-height:1.5; }
+@media (max-width:640px) { .hd-right #hd-date { display:none; } .hd { padding:0 1rem; } }
+/* ── REPORT DI STAMPA ────────────────────────── */
+.pr-sec-tools { display:flex; gap:6px; margin-bottom:10px; }
+.pr-sec-list { display:grid; grid-template-columns:1fr 1fr; gap:8px 14px; }
+.pr-sec { font-size:13px; display:flex; align-items:center; gap:7px; cursor:pointer; }
+.pr-sec-dot { width:8px; height:8px; border-radius:50%; display:inline-block; flex-shrink:0; }
+.btn-save:disabled { opacity:.4; cursor:default; }
+.print-report { display:none; }
+.pr-opt { font-size:11px; color:var(--text-muted); display:flex; align-items:center; gap:5px; margin-right:4px; cursor:pointer; }
+@media print {
+  @page { size: A4; margin: 14mm; }
+  body { background:#FFF; min-height:auto; }
+  .hd, .stats-bar, .toolbar, .footer, .overlay, .page { display:none !important; }
+  .print-report { display:block !important; color:#000; font-family:'DM Sans',sans-serif; }
+  .pr-head { border-bottom:2px solid #000; padding-bottom:6px; margin-bottom:6px; }
+  .pr-title { font-family:'Syne',sans-serif; font-size:16px; font-weight:700; }
+  .pr-meta { font-size:11px; color:#555; margin-top:2px; }
+  .pr-block { margin-top:16px; }
+  .pr-block h2 { font-family:'Syne',sans-serif; font-size:13px; font-weight:700; border-bottom:1px solid #000; padding-bottom:3px; margin-bottom:4px; break-after:avoid; }
+  .pr-block h3 { font-family:'DM Sans',sans-serif; font-size:12px; font-weight:600; margin:10px 0 2px; break-after:avoid; }
+  .pr-block h3 span { font-family:'DM Mono',monospace; font-weight:400; font-size:10px; color:#555; }
+  .pr-block h2 span { font-family:'DM Mono',monospace; font-weight:400; font-size:11px; color:#555; }
+  .pr-item { display:flex; align-items:flex-start; gap:8px; padding:5px 0; border-bottom:1px solid #DDD; font-size:12px; break-inside:avoid; }
+  .pr-box { width:11px; height:11px; border:1px solid #000; flex-shrink:0; margin-top:3px; }
+  .pr-text { color:#000; }
+  .pr-item.done .pr-text { text-decoration:line-through; color:#666; }
+  .pr-note { font-size:10px; color:#555; }
+  * { -webkit-print-color-adjust:exact !important; print-color-adjust:exact !important; }
+  .pr-head { border-bottom-color:#1C1870; }
+  .pr-title { color:#1C1870; }
+  .pr-block h2 { border-bottom:2px solid var(--dc,#000); border-left:6px solid var(--dc,#000); padding-left:8px; color:var(--dc,#000); }
+  .pr-block h3 { display:inline-block; padding:2px 9px; border-radius:10px; border:1px solid transparent; margin:10px 0 4px; }
+  .pr-h-urgente   { background:#FEF0EE; color:#8B3020; border-color:#F5C4B8 !important; }
+  .pr-h-in-corso  { background:#FEF7E8; color:#7A5010; border-color:#F5DFA0 !important; }
+  .pr-h-da-fare   { background:#EBF1FC; color:#1E3E80; border-color:#B8CCEF !important; }
+  .pr-h-in-attesa { background:#F0EFE9; color:#4A4840; border-color:#D0CEC6 !important; }
+  .pr-h-nota      { background:#F4EEFB; color:#5B3A8C; border-color:#D9C8F0 !important; }
+  .pr-h-completata{ background:#E6F4EC; color:#1A7A42; border-color:#B5DEC5 !important; }
+  .pr-item { border-left:3px solid var(--dc,#999); padding-left:8px; }
+  .pr-item b { color:#000; }
+  .pr-dept { font-size:10px; color:#555; white-space:nowrap; margin-left:auto; padding-left:8px; }
+}
+</style>
+<script src="https://accounts.google.com/gsi/client" async defer></script>
+</head>
+<body>
+
+<!-- HEADER -->
+<header class="hd">
+  <div class="hd-left">
+    <span class="hd-title">To Do List</span>
+  </div>
+  <div class="hd-right"><span class="sync-st" id="sync-st"></span><button class="sync-btn" id="sync-btn" onclick="syncClick()">☁ Accedi con Google</button><span id="hd-date"></span></div>
+</header>
+
+<!-- STATS -->
+<div class="stats-bar">
+  <div class="stat-cell"><div class="stat-n" id="st-tot">0</div><div class="stat-l">Totali</div></div>
+  <div class="stat-cell"><div class="stat-n c-done" id="st-done">0</div><div class="stat-l">Completate</div></div>
+  <div class="stat-cell"><div class="stat-n" id="st-pend">0</div><div class="stat-l">Pendenti</div></div>
+  <div class="stat-cell"><div class="stat-n c-urg" id="st-urg">0</div><div class="stat-l">Urgenti</div></div>
+  <div class="stat-cell"><div class="stat-n c-pct" id="st-pct">0%</div><div class="stat-l">Avanzamento</div></div>
+</div>
+
+<!-- TOOLBAR -->
+<div class="toolbar">
+  <div class="search-wrap">
+    <span class="search-ico">🔍</span>
+    <input type="text" id="srch" placeholder="Cerca attività…" oninput="render()">
+  </div>
+  <div class="pills">
+    <span class="pill" data-f="all"  onclick="setF('all',this)">Tutti</span>
+    <span class="pill-sep"></span>
+    <span class="pill on" data-f="urgente"   onclick="setF('urgente',this)"><span class="pill-dot" style="background:#C0390E"></span>Urgenti</span>
+    <span class="pill on" data-f="in-corso"  onclick="setF('in-corso',this)"><span class="pill-dot" style="background:#B07A0A"></span>In corso</span>
+    <span class="pill on" data-f="da-fare"   onclick="setF('da-fare',this)"><span class="pill-dot" style="background:#2B5BE0"></span>Da fare</span>
+    <span class="pill on" data-f="in-attesa" onclick="setF('in-attesa',this)"><span class="pill-dot" style="background:#6E6C65"></span>In attesa</span>
+    <span class="pill" data-f="nota"      onclick="setF('nota',this)"><span class="pill-dot" style="background:#5B3A8C"></span>Note</span>
+    <span class="pill-sep"></span>
+    <span class="pill" data-f="done"      onclick="setF('done',this)">✓ Completate</span>
+  </div>
+  <div class="tb-right">
+    <button class="btn-add" onclick="openModal(null)">＋ Nuova attività</button>
+  </div>
+</div>
+
+<div class="hint" id="hint" hidden>Nessuna attività ancora. Accedi con Google (pulsante in alto a destra): se hai già dei dati nel cloud compaiono da soli. Se arrivi da una versione precedente, scarica il backup con <b>↓ JSON</b> da quella versione e caricalo qui con <b>↑ Importa</b>.</div>
+<!-- GRID -->
+<div class="page">
+  <div class="dept-grid" id="grid"></div>
+</div>
+<div class="print-report" id="print-report"></div>
+
+<!-- FOOTER -->
+<footer class="footer">
+  <div class="footer-left" id="ft-txt">Dati sincronizzati su Google Drive</div>
+  <div class="footer-btns">
+    <button class="btn-sm" onclick="expJSON()">↓ JSON</button>
+    <button class="btn-sm" onclick="expCSV()">↓ CSV</button>
+    <button class="btn-sm" onclick="impJSON()">↑ Importa</button>
+    <label class="pr-opt"><input type="checkbox" id="pr-done"> Includi completate</label>
+    <button class="btn-sm" onclick="prepPrint()">⎙ Stampa tutto</button>
+    <button class="btn-sm" onclick="openPrModal()">⎙ Stampa sezioni…</button>
+  </div>
+</footer>
+
+<!-- MODAL -->
+<div class="overlay" id="overlay" onclick="closeOv(event)">
+  <div class="modal">
+    <div class="modal-title" id="m-title">Nuova attività</div>
+    <div class="fg">
+      <label>Descrizione *</label>
+      <textarea class="fta" id="f-text" placeholder="Descrivi l'attività…"></textarea>
+    </div>
+    <div class="f2">
+      <div class="fg">
+        <label>Reparto</label>
+        <select class="fs" id="f-dept"></select>
+      </div>
+      <div class="fg">
+        <label>Stato</label>
+        <select class="fs" id="f-tag">
+          <option value="urgente">🔴 Urgente</option>
+          <option value="in-corso">🟡 In corso</option>
+          <option value="da-fare" selected>🔵 Da fare</option>
+          <option value="in-attesa">⚪ In attesa</option>
+          <option value="nota">📝 Nota</option>
+          <option value="completata">✅ Completata</option>
+        </select>
+      </div>
+    </div>
+    <div class="fg">
+      <label>Note</label>
+      <input class="fi" id="f-note" placeholder="Opzionale…">
+    </div>
+    <div class="m-actions">
+      <button class="btn-cancel" onclick="closeModal()">Annulla</button>
+      <button class="btn-save" onclick="saveTask()">Salva</button>
+    </div>
+  </div>
+</div>
+
+<!-- MODAL STAMPA PER SEZIONI -->
+<div class="overlay" id="pr-overlay" onclick="if(event.target.id==='pr-overlay')closePrModal()">
+  <div class="modal">
+    <div class="modal-title">Stampa per sezioni</div>
+    <div class="pr-sec-tools">
+      <button class="btn-sm" onclick="prSetAll(true)">Seleziona tutte</button>
+      <button class="btn-sm" onclick="prSetAll(false)">Deseleziona tutte</button>
+    </div>
+    <div class="pr-sec-list" id="pr-sections" onchange="updPrBtn()"></div>
+    <div class="m-actions">
+      <button class="btn-cancel" onclick="closePrModal()">Annulla</button>
+      <button class="btn-save" id="pr-go" onclick="printSelected()">Stampa</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="file-in" accept=".json" style="display:none" onchange="handleImp(event)">
+
+<script>
+const DEPTS = [
+  { id:'operations',      label:'Operations',           color:'#2B5BE0' },
+  { id:'prepostvendita',  label:'Pre e post vendita',   color:'#0F8A5F' },
+  { id:'ufficio-tecnico', label:'Ufficio Tecnico',       color:'#C0390E' },
+  { id:'manutenzioni',    label:'Manutenzioni',          color:'#B07A0A' },
+  { id:'acquisti',        label:'Acquisti / Logistica',  color:'#6B43B8' },
+  { id:'sales',           label:'Sales / Commerciale',   color:'#B83F72' },
+  { id:'trasversali',     label:'Trasversali',           color:'#4A4840' },
+  { id:'direzione',       label:'Direzione',             color:'#1C1870' },
+  { id:'casa',                 label:'Casa',                     color:'#5C7A1E' },
+  { id:'efficienza-contributiva', label:'Efficienza contributiva', color:'#0E7490' },
+  { id:'altri-progetti',       label:'Altri progetti lavoro',    color:'#8A6D3B' },
+];
+
+// ── STATO ───────────────────────────────────────
+// store = tutte le attività, comprese quelle eliminate (lapidi, servono alla sincronizzazione)
+// tasks = solo le attività vive, usate da schermo, stampa ed export
+const CLIENT_ID = '469606850988-1stu0gq904bhqqne1s6jnhqd1tsiud6u.apps.googleusercontent.com';
+const SCOPE     = 'https://www.googleapis.com/auth/drive.file';
+const FILE_NAME = 'To_Do_List_dati.json';
+const CACHE_KEY = 'pasinato_hr_cloud_v1';
+const EPOCH     = '1970-01-01T00:00:00.000Z';
+let store = [], tasks = [], activeFilters = new Set(['urgente','in-corso','da-fare','in-attesa']), editId = null;
+
+const nowIso = () => new Date().toISOString();
+let lastId = 0;
+const newId = () => (lastId = Math.max(Date.now(), lastId + 1));   // univoco anche tra dispositivi diversi
+const normalize = t => { if (!t.mod) t.mod = t.doneAt || t.at || EPOCH; return t; };
+function rebuild() { tasks = store.filter(t => !t.deleted); }
+
+function load() {
+  try {
+    const r = localStorage.getItem(CACHE_KEY);
+    if (r) store = (JSON.parse(r).tasks || []).map(normalize);
+  } catch { store = []; }
+  rebuild();
+}
+function cacheLocal() {
+  try { localStorage.setItem(CACHE_KEY, JSON.stringify({tasks: store, at: nowIso()})); } catch {}
+}
+function setFooter() {
+  const acts = tasks.filter(t => t.tag !== 'nota');
+  document.getElementById('ft-txt').textContent =
+    `${acts.filter(t=>t.done).length}/${acts.length} completate`;
+}
+function save() { cacheLocal(); setFooter(); markDirty(); }
+
+// ── UNIONE DATI (vince la modifica più recente per ogni attività) ──
+function mergeStores(a, b) {
+  const m = new Map();
+  [...a, ...b].forEach(t => {
+    const x = m.get(t.id);
+    if (!x || (t.mod || '') > (x.mod || '')) m.set(t.id, t);
+  });
+  const limite = Date.now() - 90 * 86400000;
+  return [...m.values()].filter(t => !t.deleted || Date.parse(t.mod || EPOCH) > limite);
+}
+const sameMods = (a, b) => {
+  if (a.length !== b.length) return false;
+  const m = new Map(b.map(t => [t.id, t.mod]));
+  return a.every(t => m.get(t.id) === t.mod);
+};
+
+// ── GOOGLE DRIVE ────────────────────────────────
+let token = null, tokenExp = 0, tokenClient = null, authBusy = false, authTimer = null;
+let syncing = false, again = false, dirty = false, syncTimer = null, lastReq = 0;
+const tokenValid = () => token && Date.now() < tokenExp;
+
+function setStatus(state, msg) {
+  const st = document.getElementById('sync-st'), bt = document.getElementById('sync-btn');
+  const clock = () => new Date().toLocaleTimeString('it-IT', {hour:'2-digit', minute:'2-digit'});
+  const map = {
+    off:     ['', 'Non connesso', '☁ Accedi con Google'],
+    pending: ['', 'Modifiche non ancora sincronizzate', '☁ Accedi per sincronizzare'],
+    busy:    ['busy', 'Sincronizzazione…', '⟳ Sincronizza'],
+    ok:      ['ok', 'Sincronizzato alle ' + clock(), '⟳ Sincronizza ora'],
+    expired: ['err', 'Sessione scaduta', '☁ Riconnetti'],
+    err:     ['err', 'Errore: ' + (msg || ''), '⟳ Riprova'],
+  }[state];
+  st.className = 'sync-st ' + map[0]; st.textContent = map[1]; bt.textContent = map[2];
+}
+
+function initSync() {
+  if (!(window.google && google.accounts && google.accounts.oauth2)) { setTimeout(initSync, 400); return; }
+  tokenClient = google.accounts.oauth2.initTokenClient({
+    client_id: CLIENT_ID, scope: SCOPE,
+    callback: resp => {
+      authBusy = false; clearTimeout(authTimer);
+      if (resp.error) { setStatus('err', resp.error); return; }
+      token = resp.access_token; tokenExp = Date.now() + (Number(resp.expires_in || 3600) - 90) * 1000;
+      try { localStorage.setItem('td_signed', '1'); } catch {}
+      syncNow();
+    },
+    error_callback: e => { authBusy = false; clearTimeout(authTimer); setStatus(dirty ? 'pending' : 'off'); }
+  });
+  setStatus(dirty ? 'pending' : 'off');
+  // un clic qualsiasi basta a riconnettersi in silenzio (i browser non permettono popup senza un clic)
+  document.addEventListener('pointerdown', () => {
+    let signed = false; try { signed = !!localStorage.getItem('td_signed'); } catch {}
+    if (signed && !tokenValid() && !authBusy && Date.now() - lastReq > 20000) requestToken();
+  }, true);
+  setInterval(() => { if (document.visibilityState === 'visible' && tokenValid() && !syncing) syncNow(); }, 45000);
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tokenValid() && !syncing) syncNow(); });
+}
+function requestToken() {
+  if (!tokenClient || authBusy) return;
+  authBusy = true; lastReq = Date.now();
+  authTimer = setTimeout(() => { authBusy = false; }, 20000);
+  tokenClient.requestAccessToken({prompt: ''});
+}
+function syncClick() { if (tokenValid()) syncNow(); else requestToken(); }
+function markDirty() {
+  dirty = true;
+  if (syncing) { again = true; return; }
+  if (!tokenValid()) { setStatus('pending'); return; }
+  clearTimeout(syncTimer); syncTimer = setTimeout(syncNow, 1200);
+}
+
+async function gfetch(url, opt = {}) {
+  const r = await fetch(url, {...opt, headers: {...(opt.headers || {}), Authorization: 'Bearer ' + token}});
+  if (!r.ok) { const e = new Error('Drive ' + r.status); e.status = r.status; throw e; }
+  return r;
+}
+async function driveRead() {
+  const q = encodeURIComponent(`name='${FILE_NAME}' and trashed=false`);
+  const list = await (await gfetch(`https://www.googleapis.com/drive/v3/files?q=${q}&fields=files(id,createdTime)&orderBy=createdTime&spaces=drive&pageSize=10`)).json();
+  const files = list.files || [];
+  let all = [];
+  for (const f of files) {
+    const r = await gfetch(`https://www.googleapis.com/drive/v3/files/${f.id}?alt=media`);
+    try { all = mergeStores(all, ((await r.json()).tasks || []).map(normalize)); } catch {}
+  }
+  return {fileId: files[0] ? files[0].id : null, count: files.length, tasks: all};
+}
+async function driveWrite(fileId, list) {
+  const content = JSON.stringify({app: 'todo-pasinato', version: 1, updatedAt: nowIso(), tasks: list});
+  if (fileId) {
+    await gfetch(`https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
+      {method: 'PATCH', headers: {'Content-Type': 'application/json'}, body: content});
+  } else {
+    const b = 'tdb' + Date.now();
+    const body = `--${b}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify({name: FILE_NAME, mimeType: 'application/json'})}\r\n--${b}\r\nContent-Type: application/json\r\n\r\n${content}\r\n--${b}--`;
+    await gfetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart',
+      {method: 'POST', headers: {'Content-Type': 'multipart/related; boundary=' + b}, body});
+  }
+}
+async function syncNow() {
+  if (!tokenValid()) { setStatus(dirty ? 'pending' : 'off'); return; }
+  if (syncing) { again = true; return; }
+  syncing = true; again = false; setStatus('busy');
+  try {
+    const remote = await driveRead();
+    const merged = mergeStores(store, remote.tasks);
+    if (!remote.fileId || remote.count > 1 || !sameMods(merged, remote.tasks)) await driveWrite(remote.fileId, merged);
+    const changedLocal = !sameMods(merged, store);
+    store = merged; rebuild(); cacheLocal(); setFooter();
+    dirty = false;
+    if (changedLocal) render();
+    setStatus('ok');
+  } catch (e) {
+    dirty = true;
+    if (e.status === 401) { token = null; tokenExp = 0; setStatus('expired'); }
+    else setStatus('err', e.message);
+  } finally {
+    syncing = false;
+    if (again) { again = false; syncNow(); }
+  }
+}
+
+const tagLabel = t => ({urgente:'Urgente','in-corso':'In corso','da-fare':'Da fare','in-attesa':'In attesa',nota:'Nota'}[t]||t);
+const daysBetween = (fromIso, toIso) => {
+  if (!fromIso) return null;
+  const a = new Date(fromIso), b = toIso ? new Date(toIso) : new Date();
+  const A = new Date(a.getFullYear(), a.getMonth(), a.getDate()), B = new Date(b.getFullYear(), b.getMonth(), b.getDate());
+  return Math.max(0, Math.round((B - A) / 86400000));
+};
+const daysLabel = t => {
+  const n = daysBetween(t.at, t.done ? t.doneAt : null);
+  if (n === null) return '';
+  const txt = n === 0 ? 'oggi' : n === 1 ? '1 giorno' : n + ' giorni';
+  return t.done ? 'in ' + txt : (n === 0 ? 'inserita oggi' : 'da ' + txt);
+};
+// Meno recenti in alto, più recenti in basso (senza data in cima)
+const newestFirst = (a, b) => (a.at || '').localeCompare(b.at || '') || (a.id||0) - (b.id||0);
+// Ordine a schermo: Urgenti, In corso, Da fare, In attesa (poi Note, poi Completate); dentro ogni stato dal meno recente
+const STATUS_ORDER = ['urgente','in-corso','da-fare','in-attesa','nota'];
+const byStatus = (a, b) => {
+  const r = t => t.done ? STATUS_ORDER.length : Math.max(0, STATUS_ORDER.indexOf(t.tag));
+  return r(a) - r(b) || newestFirst(a, b);
+};
+const fmtD = iso => iso ? new Date(iso).toLocaleDateString('it-IT',{day:'2-digit',month:'2-digit',year:'2-digit'}) : '—';
+
+function taskVisible(t) {
+  const q = (document.getElementById('srch')?.value||'').toLowerCase();
+  if (q && !t.text.toLowerCase().includes(q) && !(t.note||'').toLowerCase().includes(q)) return false;
+  // Nessun filtro attivo o "Tutti" → mostra tutto
+  if (activeFilters.has('all') || activeFilters.size === 0) return true;
+  const includeDone = activeFilters.has('done');
+  const statusFilters = [...activeFilters].filter(f => f !== 'done');
+  if (t.done) return includeDone;
+  // se sono selezionati solo stati, mostra le task non completate che corrispondono
+  return statusFilters.includes(t.tag);
+}
+
+function highlight(str) {
+  const q = (document.getElementById('srch')?.value||'').toLowerCase();
+  if (!q) return str;
+  const i = str.toLowerCase().indexOf(q);
+  if (i < 0) return str;
+  return str.slice(0,i) + `<mark class="hl">${str.slice(i,i+q.length)}</mark>` + str.slice(i+q.length);
+}
+
+function renderStats() {
+  // Le note non sono attività: escluse da contatori e avanzamento
+  const acts = tasks.filter(t=>t.tag!=='nota');
+  const tot = acts.length, done = acts.filter(t=>t.done).length;
+  const urg = tasks.filter(t=>t.tag==='urgente'&&!t.done).length;
+  document.getElementById('st-tot').textContent  = tot;
+  document.getElementById('st-done').textContent = done;
+  document.getElementById('st-pend').textContent = tot - done;
+  document.getElementById('st-urg').textContent  = urg;
+  document.getElementById('st-pct').textContent  = tot ? Math.round(done/tot*100)+'%' : '0%';
+}
+
+function render() {
+  renderStats();
+  document.getElementById('hint').hidden = store.length > 0;
+  const grid = document.getElementById('grid');
+  grid.innerHTML = DEPTS.map((d, di) => {
+    const dtasks = tasks.filter(t => t.dept === d.id && taskVisible(t)).sort(byStatus);
+    const allDept = tasks.filter(t => t.dept === d.id && t.tag !== 'nota');
+    const doneC = allDept.filter(t=>t.done).length;
+    const pct   = allDept.length ? Math.round(doneC/allDept.length*100) : 0;
+
+    const cards = dtasks.length
+      ? dtasks.map(t => {
+          const txt = highlight(t.text);
+          return `<div class="task-card${t.done?' is-done':''}" id="tc-${t.id}">
+            ${t.tag==='nota'?'':`<input type="checkbox" class="task-card-cb" ${t.done?'checked':''} onchange="toggleDone(${t.id},this)">`}
+            <div class="task-card-body">
+              <div class="task-card-text${t.done?' done':''}">${txt}</div>
+              <div class="task-card-foot">
+                <span class="tag ${t.done?'completata':t.tag}"><span class="tag-dot"></span>${t.done?'Completata':tagLabel(t.tag)}</span><span class="task-date">${t.at?'Inserita '+fmtD(t.at):''}${t.done&&t.doneAt?' · Completata '+fmtD(t.doneAt):''}</span>${t.at?`<span class="task-days">${daysLabel(t)}</span>`:''}
+                ${t.note ? `<span style="font-size:10px;color:var(--text-faint);margin-top:1px">${t.note}</span>` : ''}
+              </div>
+            </div>
+            <div class="task-card-actions">
+              <button class="tc-btn" onclick="editTask(${t.id})" title="Modifica">✎</button>
+              <button class="tc-btn del" onclick="delTask(${t.id})" title="Elimina">✕</button>
+            </div>
+          </div>`;
+        }).join('')
+      : `<div class="empty-col"><div class="empty-col-ico">✓</div>Nessuna attività</div>`;
+
+    return `<div class="dept-col" style="animation-delay:${di*0.05}s">
+      <div class="dept-col-header">
+        <div class="dept-col-top">
+          <div class="dept-stripe" style="background:${d.color}"></div>
+          <div class="dept-col-name">${d.label}</div>
+          <div class="dept-col-count">${doneC}/${allDept.length}</div>
+        </div>
+        <div class="dept-prog-row">
+          <div class="dept-prog-bar">
+            <div class="dept-prog-fill" style="width:${pct}%;background:${d.color}"></div>
+          </div>
+          <div class="dept-prog-pct">${pct}%</div>
+        </div>
+      </div>
+      <div class="dept-col-body">
+        ${cards}
+        <button class="dept-add-btn" onclick="openModal('${d.id}')">＋ Aggiungi attività</button>
+      </div>
+    </div>`;
+  }).join('');
+}
+
+function toggleDone(id, cb) {
+  const t = tasks.find(t=>t.id===id);
+  if (t) { t.done = cb.checked; t.doneAt = cb.checked ? nowIso() : null; t.mod = nowIso(); save(); render(); }
+}
+function delTask(id) {
+  if (!confirm('Eliminare questa attività?')) return;
+  const t = store.find(t=>t.id===id);
+  if (t) { t.deleted = true; t.mod = nowIso(); rebuild(); }
+  save(); render();
+}
+// FILTRO A SCELTA MULTIPLA
+function setF(f, el) {
+  if (f === 'all') {
+    // "Tutti" azzera ogni altra selezione
+    activeFilters = new Set(['all']);
+  } else {
+    activeFilters.delete('all');
+    if (activeFilters.has(f)) activeFilters.delete(f);
+    else activeFilters.add(f);
+    // se non resta nessun filtro, torna a "Tutti"
+    if (activeFilters.size === 0) activeFilters = new Set(['all']);
+  }
+  // aggiorna lo stato visivo di tutte le pillole
+  document.querySelectorAll('.pill').forEach(p => {
+    if (p.dataset.f) p.classList.toggle('on', activeFilters.has(p.dataset.f));
+  });
+  render();
+}
+
+// MODAL
+function populateDepts(sel, val) {
+  document.getElementById('f-dept').innerHTML = DEPTS.map(d=>`<option value="${d.id}"${d.id===val?' selected':''}>${d.label}</option>`).join('');
+}
+function openModal(deptId) {
+  editId = null;
+  populateDepts('f-dept', deptId || DEPTS[0].id);
+  document.getElementById('f-text').value = '';
+  document.getElementById('f-note').value = '';
+  document.getElementById('f-tag').value  = 'da-fare';
+  document.getElementById('m-title').textContent = 'Nuova attività';
+  document.getElementById('overlay').classList.add('open');
+  setTimeout(()=>document.getElementById('f-text').focus(),80);
+}
+function editTask(id) {
+  const t = tasks.find(t=>t.id===id);
+  if (!t) return;
+  editId = id;
+  populateDepts('f-dept', t.dept);
+  document.getElementById('f-text').value = t.text;
+  document.getElementById('f-note').value = t.note||'';
+  document.getElementById('f-tag').value  = t.done ? 'completata' : t.tag;
+  document.getElementById('m-title').textContent = 'Modifica attività';
+  document.getElementById('overlay').classList.add('open');
+}
+function closeOv(e) { if (e.target.id==='overlay') closeModal(); }
+function closeModal() { document.getElementById('overlay').classList.remove('open'); editId=null; }
+function saveTask() {
+  const text = document.getElementById('f-text').value.trim();
+  if (!text) { document.getElementById('f-text').focus(); return; }
+  const dept = document.getElementById('f-dept').value;
+  const tag  = document.getElementById('f-tag').value;
+  const note = document.getElementById('f-note').value.trim();
+  if (editId !== null) {
+    const t = tasks.find(t=>t.id===editId);
+    if (t) {
+      t.text=text; t.dept=dept; t.note=note; t.mod = nowIso();
+      if (tag === 'completata') {
+        // resta completata: si conserva lo stato precedente, per poterla riaprire
+        if (!t.done) { t.done = true; t.doneAt = nowIso(); }
+      } else {
+        // qualsiasi altro stato la riapre con quello stato
+        t.tag = tag;
+        if (t.done) { t.done = false; t.doneAt = null; }
+      }
+    }
+  } else {
+    const isDone = tag === 'completata';
+    store.push({id:newId(), dept, text, tag: isDone ? 'da-fare' : tag, done:isDone, doneAt:isDone ? nowIso() : null, note, at:nowIso(), mod:nowIso()});
+    rebuild();
+  }
+  save(); closeModal(); render();
+}
+
+// EXPORT / IMPORT
+function expJSON() {
+  const b = new Blob([JSON.stringify({tasks,exportedAt:new Date().toISOString()},null,2)],{type:'application/json'});
+  const a = document.createElement('a'); a.href=URL.createObjectURL(b);
+  a.download=`To_Do_List_${new Date().toISOString().slice(0,10)}.json`; a.click();
+}
+function expCSV() {
+  const rows=[['ID','Reparto','Attività','Stato','Completata','Note']];
+  tasks.forEach(t=>{
+    const d=DEPTS.find(d=>d.id===t.dept)||{label:t.dept};
+    rows.push([t.id,d.label,`"${t.text.replace(/"/g,'""')}"`,t.tag,t.done?'Sì':'No',`"${(t.note||'').replace(/"/g,'""')}"`]);
+  });
+  const b=new Blob(['﻿'+rows.map(r=>r.join(',')).join('\n')],{type:'text/csv;charset=utf-8'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(b);
+  a.download=`To_Do_List_${new Date().toISOString().slice(0,10)}.csv`; a.click();
+}
+function impJSON() { document.getElementById('file-in').click(); }
+function handleImp(e) {
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=ev=>{
+    try {
+      const d=JSON.parse(ev.target.result);
+      if(d.tasks&&confirm(`Importare ${d.tasks.length} attività (merge con esistenti)?`)){
+        // unione: per ogni attività vince la modifica più recente, nulla va perso
+        store = mergeStores(store, d.tasks.map(normalize)); rebuild();
+        save(); render();
+      }
+    } catch{ alert('File non valido'); }
+  };
+  r.readAsText(f); e.target.value='';
+}
+
+// STAMPA: report per stato (urgenti, in corso, da fare, in attesa), un blocco per volta.
+// Ignora ricerca e filtri; le completate compaiono solo se la casella è spuntata.
+function prepPrint(deptIds) {
+  const includeDone = document.getElementById('pr-done').checked;
+  const n = new Date();
+  const dateStr = 'Stampato il ' + n.toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'}) +
+    ' alle ' + n.getHours().toString().padStart(2,'0') + ':' + n.getMinutes().toString().padStart(2,'0');
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+  // Ordine cronologico: dalla meno recente alla più recente (attività senza data in cima)
+  const sortT = newestFirst;
+  const item = t => `<div class="pr-item${t.done ? ' done' : ''}">
+      <div class="pr-box"></div>
+      <div style="flex:1"><div class="pr-text">${esc(t.text)}</div>${t.note ? `<div class="pr-note">${esc(t.note)}</div>` : ''}${t.at ? `<div class="pr-note">Inserita ${fmtD(t.at)}${t.done && t.doneAt ? ' · Completata ' + fmtD(t.doneAt) : ''} · <b>${daysLabel(t)}</b></div>` : ''}</div>    </div>`;
+  const titleKey = ti => ({'Urgente':'urgente','In corso':'in-corso','Da fare':'da-fare','In attesa':'in-attesa','Nota':'nota','Completate':'completata'}[ti]||'');
+  const sub = (title, list) => list.length
+    ? `<h3 class="pr-h-${titleKey(title)}">${title} <span>(${list.length})</span></h3>${list.map(item).join('')}`
+    : '';
+  // Un blocco per reparto (ordine dell'elenco); dentro, priorità decrescenti
+  const html = (deptIds ? DEPTS.filter(d => deptIds.includes(d.id)) : DEPTS).map(d => {
+    const dt = tasks.filter(t => t.dept === d.id);
+    const body = ['urgente', 'in-corso', 'da-fare', 'in-attesa', 'nota']
+        .map(tag => sub(tagLabel(tag), dt.filter(t => !t.done && t.tag === tag).sort(sortT)))
+        .join('')
+      + (includeDone ? sub('Completate', dt.filter(t => t.done).sort(sortT)) : '');
+    return `<section class="pr-block" style="--dc:${d.color}">
+      <h2>${esc(d.label)} <span>(${dt.length})</span></h2>
+      ${body || '<div class="pr-note">Nessuna attività da stampare</div>'}
+    </section>`;
+  }).join('');
+  document.getElementById('print-report').innerHTML =
+    `<header class="pr-head"><div class="pr-title">To Do List</div><div class="pr-meta">${dateStr}</div></header>` + html;
+  window.print();
+}
+
+// STAMPA PER SEZIONI: scelta dei reparti da includere
+function openPrModal() {
+  document.getElementById('pr-sections').innerHTML = DEPTS.map(d =>
+    `<label class="pr-sec"><input type="checkbox" class="pr-sec-cb" value="${d.id}" checked><span class="pr-sec-dot" style="background:${d.color}"></span>${d.label}</label>`
+  ).join('');
+  updPrBtn();
+  document.getElementById('pr-overlay').classList.add('open');
+}
+function closePrModal() { document.getElementById('pr-overlay').classList.remove('open'); }
+function prSetAll(v) { document.querySelectorAll('.pr-sec-cb').forEach(c => c.checked = v); updPrBtn(); }
+function updPrBtn() {
+  const n = document.querySelectorAll('.pr-sec-cb:checked').length;
+  const b = document.getElementById('pr-go');
+  b.disabled = !n;
+  b.textContent = n ? `Stampa ${n} ${n === 1 ? 'sezione' : 'sezioni'}` : 'Stampa';
+}
+function printSelected() {
+  const ids = [...document.querySelectorAll('.pr-sec-cb:checked')].map(c => c.value);
+  if (!ids.length) return;
+  closePrModal();
+  prepPrint(ids);
+}
+
+document.addEventListener('keydown', e=>{
+  if(e.key==='Escape') { closeModal(); closePrModal(); }
+  if((e.ctrlKey||e.metaKey)&&e.key==='Enter'&&document.getElementById('overlay').classList.contains('open')) saveTask();
+});
+
+document.getElementById('hd-date').textContent = new Date().toLocaleDateString('it-IT',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+
+load(); render(); setFooter(); initSync();
+</script>
+</body>
+</html>
