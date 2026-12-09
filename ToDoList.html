@@ -605,13 +605,14 @@ function initSync() {
   setInterval(() => { if (document.visibilityState === 'visible' && tokenValid() && !syncing) syncNow(); }, 45000);
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && tokenValid() && !syncing) syncNow(); });
 }
-function requestToken() {
+function requestToken(choose) {
   if (!tokenClient || authBusy) return;
   authBusy = true; lastReq = Date.now();
   authTimer = setTimeout(() => { authBusy = false; }, 20000);
-  tokenClient.requestAccessToken({prompt: ''});
+  // dal pulsante: chiede sempre quale account usare; riconnessione automatica: silenziosa
+  tokenClient.requestAccessToken({prompt: choose ? 'select_account' : ''});
 }
-function syncClick() { if (tokenValid()) syncNow(); else requestToken(); }
+function syncClick() { if (tokenValid()) syncNow(); else requestToken(true); }
 function markDirty() {
   dirty = true;
   if (syncing) { again = true; return; }
