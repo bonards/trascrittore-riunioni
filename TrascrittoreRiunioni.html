@@ -35,7 +35,7 @@ body{font-family:'DM Sans',sans-serif;background:var(--bg);color:var(--text);min
 
 .key-bar{background:var(--surface);border-bottom:1px solid var(--border);padding:10px 1.5rem;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .key-bar label{font-size:11px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.07em;white-space:nowrap}
-.key-input{flex:1;min-width:200px;max-width:360px;padding:6px 11px;border:1px solid var(--border-med);border-radius:var(--radius-sm);font-family:'DM Mono',monospace;font-size:12px;color:var(--text);background:var(--bg);outline:none;transition:border-color .15s}
+.key-input{flex:1;min-width:150px;max-width:240px;padding:6px 11px;border:1px solid var(--border-med);border-radius:var(--radius-sm);font-family:'DM Mono',monospace;font-size:12px;color:var(--text);background:var(--bg);outline:none;transition:border-color .15s}
 .key-input:focus{border-color:var(--accent)}
 .key-status{font-size:11px;color:var(--faint)}
 .key-status.ok{color:var(--success)}
@@ -193,6 +193,11 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
   <button class="btn-key-save" onclick="saveGroqKey()">Salva</button>
   <span class="key-status" id="groq-key-status">Non configurata</span>
   <span style="color:var(--border-med);margin:0 4px">|</span>
+  <label>API Key Gemini</label>
+  <input class="key-input" type="password" id="gemini-key" placeholder="AIza…" autocomplete="off">
+  <button class="btn-key-save" onclick="saveGeminiKey()">Salva</button>
+  <span class="key-status" id="gemini-key-status">Non configurata</span>
+  <span style="color:var(--border-med);margin:0 4px">|</span>
   <label>API Key Anthropic</label>
   <input class="key-input" type="password" id="anthropic-key" placeholder="sk-ant-…" autocomplete="off">
   <button class="btn-key-save" onclick="saveAnthropicKey()">Salva</button>
@@ -250,9 +255,10 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
     </div>
     <div class="opt-card">
       <div class="opt-label">Modello trascrizione</div>
-      <select class="opt-select" id="opt-model">
-        <option value="groq-turbo" selected>Groq Turbo — gratuito ⭐</option>
-        <option value="groq-v3">Groq Large v3 — gratuito, qualità max</option>
+      <select class="opt-select" id="opt-model" onchange="saveModelChoice()">
+        <option value="gemini">Gemini Flash — consigliato ⭐</option>
+        <option value="groq-turbo">Groq Turbo — gratuito (30 min/ora)</option>
+        <option value="groq-v3">Groq Large v3 — gratuito (30 min/ora)</option>
       </select>
     </div>
     <div class="opt-card">
@@ -312,7 +318,7 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
 
 </div>
 
-<footer>Trascrizione via Groq Whisper (gratuito) · Verbale via Anthropic Claude · Le API key restano nel browser · Nessun dato trasmesso a terzi</footer>
+<footer>Trascrizione via Google Gemini o Groq Whisper (l'uno fa da riserva all'altro) · Verbale via Anthropic Claude · Le API key restano nel browser · Nessun dato trasmesso a terzi</footer>
 
 <script>
 // ── STATE ────────────────────────────────────────────────────────────
@@ -443,6 +449,26 @@ function saveGroqKey() {
   updateBtn();
   saveKeysToChrome();
 }
+function saveGeminiKey() {
+  const v = $('gemini-key').value.trim();
+  if (!v.startsWith('AIza')) { showStatus('gemini-key-status', 'Formato non valido (deve iniziare con AIza)', 'err'); return; }
+  try { localStorage.setItem('gemini_key', v); } catch {}
+  showStatus('gemini-key-status', '✓ Salvata nel browser', 'ok');
+  applyDefaultModel();
+  updateBtn();
+  saveKeysToChrome();
+}
+function saveModelChoice() {
+  try { localStorage.setItem('model_choice', $('opt-model').value); } catch {}
+  updateBtn();
+}
+// Modello predefinito: la scelta salvata, altrimenti Gemini se c'è la chiave
+function applyDefaultModel() {
+  let saved = '';
+  try { saved = localStorage.getItem('model_choice') || ''; } catch {}
+  if (saved && [...$('opt-model').options].some(o => o.value === saved)) { $('opt-model').value = saved; return; }
+  $('opt-model').value = getGeminiKey() ? 'gemini' : (getGroqKey() ? 'groq-turbo' : 'gemini');
+}
 function saveAnthropicKey() {
   const v = $('anthropic-key').value.trim();
   if (!v.startsWith('sk-ant-')) { showStatus('anthropic-key-status', 'Formato non valido (deve iniziare con sk-ant-)', 'err'); return; }
@@ -461,13 +487,13 @@ const credSupported = () => !!(window.PasswordCredential && navigator.credential
 
 async function saveKeysToChrome() {
   if (!credSupported()) return;
-  const g = getGroqKey(), a = getAnthropicKey();
-  if (!g && !a) return;
+  const g = getGroqKey(), a = getAnthropicKey(), m = getGeminiKey();
+  if (!g && !a && !m) return;
   try {
     const cred = new PasswordCredential({
       id: CRED_ID,
-      name: 'Chiavi API Groq + Anthropic',
-      password: JSON.stringify({ g, a })
+      name: 'Chiavi API Groq + Gemini + Anthropic',
+      password: JSON.stringify({ g, a, m })
     });
     await navigator.credentials.store(cred);
   } catch (e) { console.warn('Salvataggio chiavi in Chrome non riuscito:', e); }
@@ -488,6 +514,8 @@ async function loadKeysFromChrome(manual) {
     try { data = JSON.parse(cred.password); } catch { return false; }
     if (data.g) { $('groq-key').value = data.g; try { localStorage.setItem('groq_key', data.g); } catch {} showStatus('groq-key-status', '✓ Caricata da Chrome', 'ok'); }
     if (data.a) { $('anthropic-key').value = data.a; try { localStorage.setItem('anthropic_key', data.a); } catch {} showStatus('anthropic-key-status', '✓ Caricata da Chrome', 'ok'); }
+    if (data.m) { $('gemini-key').value = data.m; try { localStorage.setItem('gemini_key', data.m); } catch {} showStatus('gemini-key-status', '✓ Caricata da Chrome', 'ok'); }
+    applyDefaultModel();
     updateBtn();
     return true;
   } catch (e) { console.warn('Lettura chiavi da Chrome non riuscita:', e); return false; }
@@ -498,13 +526,25 @@ function loadKey() {
     if (gk) { $('groq-key').value = gk; showStatus('groq-key-status', '✓ Caricata dal browser', 'ok'); }
     const ak = localStorage.getItem('anthropic_key')||'';
     if (ak) { $('anthropic-key').value = ak; showStatus('anthropic-key-status', '✓ Caricata dal browser', 'ok'); }
-    updateBtn();
+    const mk = localStorage.getItem('gemini_key')||'';
+    if (mk) { $('gemini-key').value = mk; showStatus('gemini-key-status', '✓ Caricata dal browser', 'ok'); }
   } catch {}
+  applyDefaultModel();
+  updateBtn();
   if (credSupported()) {
     $('btn-chrome-keys').style.display = '';
     // Su un PC nuovo (nessuna chiave nel browser) le recupera da Chrome
-    if (!getGroqKey() || !getAnthropicKey()) loadKeysFromChrome(false);
+    if (!getGroqKey() || !getAnthropicKey() || !getGeminiKey()) loadKeysFromChrome(false);
   }
+}
+function getGeminiKey() {
+  const el = $('gemini-key');
+  const v = el ? el.value.trim() : '';
+  return v || (()=>{ try{return localStorage.getItem('gemini_key')||''}catch{return ''} })();
+}
+// Chiave del servizio scelto, oppure dell'altro come riserva
+function hasTranscriptionKey() {
+  return !!(getGeminiKey() || getGroqKey());
 }
 function getGroqKey() {
   const v = $('groq-key').value.trim();
@@ -649,7 +689,7 @@ function formatBytes(b) {
 }
 function updateBtn() {
   const hasPending = fileQueue.some(q => q.status === 'pending');
-  $('btn-go').disabled = !(hasPending && getGroqKey());
+  $('btn-go').disabled = !(hasPending && hasTranscriptionKey());
 }
 
 // ── MP3 ENCODER ───────────────────────────────────────────────────────
@@ -664,29 +704,50 @@ async function loadLame() {
   });
 }
 
-async function convertToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep) {
+// Durata di un file audio letta dai metadati (null se il browser non ci riesce)
+function getMediaDuration(file) {
+  return new Promise(resolve => {
+    const url = URL.createObjectURL(file);
+    const a = new Audio();
+    const done = d => { clearTimeout(t); URL.revokeObjectURL(url); resolve(d); };
+    const t = setTimeout(() => done(null), 15000);
+    a.preload = 'metadata';
+    a.onloadedmetadata = () => done(isFinite(a.duration) && a.duration > 0 ? a.duration : null);
+    a.onerror = () => done(null);
+    a.src = url;
+  });
+}
+
+// maxSeconds: durata massima di ogni parte (i limiti di Groq sono in secondi di audio)
+async function convertToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep, maxSeconds = Infinity) {
   // Video (MP4/MOV/M4V): estrae solo la traccia audio
-  if (isVideoFile(file)) return convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep);
-  // Se è già MP3 (o M4A/AAC) e sta sotto il limite, mandalo diretto senza ricodificare
+  if (isVideoFile(file)) return convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep, maxSeconds);
   const ext = file.name.split('.').pop().toLowerCase();
-  if (['mp3','m4a','aac'].includes(ext) && file.size <= chunkSizeBytes) {
-    onStep(`File già in formato ${ext.toUpperCase()}, nessuna conversione necessaria`, 'done');
-    const baseName = file.name.replace(/\.[^.]+$/, '');
-    return [new File([file], `${baseName}.mp3`, { type: 'audio/mpeg' })];
-  }
-  // Se è MP3/M4A/AAC grande, splitta direttamente senza ricodificare
-  if (['mp3','m4a','aac'].includes(ext) && file.size > chunkSizeBytes) {
-    onStep(`File ${ext.toUpperCase()} grande, divisione diretta…`, 'done');
-    const chunks = [];
-    let off = 0;
-    const baseName = file.name.replace(/\.[^.]+$/, '');
-    while (off < file.size) {
-      const slice = file.slice(off, off + chunkSizeBytes);
-      chunks.push(new File([slice], `${baseName}_part${String(chunks.length+1).padStart(3,'0')}.mp3`, { type: 'audio/mpeg' }));
-      off += chunkSizeBytes;
+  const baseName = file.name.replace(/\.[^.]+$/, '');
+  if (['mp3','m4a','aac'].includes(ext)) {
+    const dur = await getMediaDuration(file);
+    // Byte massimi per parte: limite di peso e limite di durata
+    let limit = chunkSizeBytes;
+    if (dur && isFinite(maxSeconds)) limit = Math.min(limit, Math.floor(file.size / dur * maxSeconds));
+    if (dur) onStep(`Audio: ${(dur / 60).toFixed(1)} min`, 'done');
+    // Già nel formato giusto e entro i limiti: invio diretto senza ricodificare
+    if (file.size <= limit) {
+      onStep(`File già in formato ${ext.toUpperCase()}, nessuna conversione necessaria`, 'done');
+      const type = ext === 'mp3' ? 'audio/mpeg' : 'audio/aac';
+      return [new File([file], `${baseName}.${ext}`, { type })];
     }
-    onStep(`Diviso in ${chunks.length} parti`, 'done');
-    return chunks;
+    // MP3 troppo lungo o pesante: divisione diretta senza ricodificare
+    if (ext === 'mp3') {
+      onStep('File MP3 lungo, divisione diretta…', 'done');
+      const chunks = [];
+      for (let off = 0; off < file.size; off += limit) {
+        const slice = file.slice(off, off + limit);
+        chunks.push(new File([slice], `${baseName}_part${String(chunks.length+1).padStart(3,'0')}.mp3`, { type: 'audio/mpeg' }));
+      }
+      onStep(`Diviso in ${chunks.length} parti`, 'done');
+      return chunks;
+    }
+    // M4A/AAC lunghi non si possono tagliare a byte: vengono ricodificati qui sotto
   }
 
   onStep('Caricamento encoder MP3…', 'active', 'lame-step');
@@ -722,13 +783,12 @@ async function convertToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep) {
   // Calcola quanti sample per chunk in base al bitrate e chunkSizeBytes
   // chunkSizeBytes ≈ bitrateKbps * 1000/8 * secondiPerChunk
   // → secondiPerChunk = chunkSizeBytes / (bitrateKbps * 125)
-  const secondsPerChunk = Math.floor(chunkSizeBytes / (bitrateKbps * 125));
+  const secondsPerChunk = Math.min(Math.floor(chunkSizeBytes / (bitrateKbps * 125)), maxSeconds);
   const samplesPerChunk = secondsPerChunk * sampleRate;
   const numChunks = Math.ceil(totalSamples / samplesPerChunk);
 
   onStep(`Codifica MP3 in ${numChunks} parti…`, 'active', 'encode-step');
 
-  const baseName = file.name.replace(/\.[^.]+$/, '');
   const resultChunks = [];
 
   for (let c = 0; c < numChunks; c++) {
@@ -1053,7 +1113,7 @@ function levelDb(pcm) {
   return { rms, peak, rmsDb: rms > 0 ? 20 * Math.log10(rms) : -120 };
 }
 
-async function convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep) {
+async function convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep, maxSeconds = Infinity) {
   onStep(`Video rilevato (${formatBytes(file.size)}): estrazione dell'audio`, 'done');
   onStep('Caricamento encoder MP3…', 'active', 'lame-step');
   let lame;
@@ -1125,7 +1185,8 @@ async function convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep
 
   const kbps = Math.min(bitrateKbps, 48); // per la voce a 16 kHz mono è più che sufficiente
   const baseName = file.name.replace(/\.[^.]+$/, '');
-  const writer = new Mp3ChunkWriter(lame, kbps, chunkSizeBytes, baseName,
+  const writerBytes = isFinite(maxSeconds) ? Math.min(chunkSizeBytes, kbps * 125 * maxSeconds) : chunkSizeBytes;
+  const writer = new Mp3ChunkWriter(lame, kbps, writerBytes, baseName,
     (f, n) => onStep(`Parte ${n}: ${formatBytes(f.size)}`, 'done'));
   onStep('Codifica MP3…', 'active', 'encode-v-step');
   const BLOCK = VIDEO_SR * 20;
@@ -1146,79 +1207,232 @@ async function convertVideoToMp3Chunks(file, bitrateKbps, chunkSizeBytes, onStep
 }
 
 // ── TRANSCRIBE ONE FILE ───────────────────────────────────────────────
+// Parti da max 25 minuti e 13 MB: stanno sotto il limite orario di Groq
+// (30 min di audio per ogni richiesta) e sotto il limite di invio diretto
+// di Gemini (20 MB in base64). Le stesse parti valgono per entrambi i
+// servizi, così una parte può passare dall'uno all'altro.
+const PART_MAX_SECONDS = 25 * 60;
+const PART_MAX_BYTES   = 13 * 1024 * 1024;
+// Oltre quest'attesa (es. limite giornaliero di Groq) non si aspetta
+const GROQ_MAX_WAIT_S  = 65 * 60;
+// Modelli Gemini provati in ordine: se uno non esiste più si passa al successivo
+const GEMINI_MODELS    = ['gemini-3.8-flash', 'gemini-flash-latest', 'gemini-2.5-flash'];
+let geminiModelIdx     = 0;
+// Servizio momentaneamente escluso (limite raggiunto o chiave rifiutata) fino a questo istante
+const providerDownUntil = { gemini: 0, groq: 0 };
+
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+// Attesa con conto alla rovescia visibile nel passo indicato
+async function waitWithCountdown(seconds, stepId, label) {
+  const until = Date.now() + seconds * 1000;
+  const el = $(stepId);
+  const original = el ? el.textContent : '';
+  while (Date.now() < until) {
+    const left = Math.ceil((until - Date.now()) / 1000);
+    const txt = `${label}: riprendo tra ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
+    $('prog-label').textContent = txt;
+    if (el) el.textContent = `${original} — ${txt}`;
+    await sleep(1000);
+  }
+  if (el) el.textContent = original;
+}
+
+// "Please try again in 7m12.5s" → secondi
+function parseRetrySeconds(msg) {
+  const m = /try again in\s*(?:(\d+)h)?\s*(?:(\d+)m)?\s*(?:([\d.]+)s)?/i.exec(msg || '');
+  if (!m || (!m[1] && !m[2] && !m[3])) return null;
+  return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + Math.ceil(+m[3] || 0);
+}
+
+class ProviderError extends Error {
+  // kind: 'wait' (riprovare dopo retryAfter s), 'retry' (errore temporaneo),
+  //       'model' (modello inesistente), 'fatal' (inutile riprovare con questo servizio)
+  constructor(msg, kind, retryAfter) { super(msg); this.kind = kind; this.retryAfter = retryAfter; }
+}
+
+async function fetchWithTimeout(url, opts, ms, label) {
+  const controller = new AbortController();
+  const t = setTimeout(() => controller.abort(), ms);
+  try {
+    return await fetch(url, { ...opts, signal: controller.signal });
+  } catch (e) {
+    if (e.name === 'AbortError') throw new ProviderError(`${label}: nessuna risposta entro ${Math.round(ms / 60000)} min`, 'retry');
+    throw new ProviderError(`${label}: errore di rete (${e.message})`, 'retry');
+  } finally { clearTimeout(t); }
+}
+
+// ── Groq Whisper ──
+async function groqTranscribeChunk(chunk, model, lang, fmt) {
+  const form = new FormData();
+  form.append('file', chunk, chunk.name);
+  form.append('model', model);
+  form.append('response_format', fmt === 'srt' ? 'srt' : 'text');
+  if (lang) form.append('language', lang);
+  const res = await fetchWithTimeout('https://api.groq.com/openai/v1/audio/transcriptions', {
+    method: 'POST', headers: { Authorization: `Bearer ${getGroqKey()}` }, body: form
+  }, 180000, 'Groq');
+  if (res.ok) return await res.text();
+  const body = await res.text().catch(() => '');
+  let msg = res.statusText;
+  try { msg = JSON.parse(body).error?.message || msg; } catch {}
+  const full = `Groq (${res.status}): ${msg}`;
+  if (res.status === 429 || (res.status === 413 && /seconds of audio/i.test(msg))) {
+    // Una richiesta più lunga dell'intero limite orario non passerà mai
+    const lim = /Limit\s+(\d+),\s*Requested\s+(\d+)/i.exec(msg);
+    if (lim && +lim[2] > +lim[1]) throw new ProviderError(full, 'fatal');
+    const hdr = parseInt(res.headers.get('retry-after') || '', 10);
+    throw new ProviderError(full, 'wait', parseRetrySeconds(msg) ?? (isFinite(hdr) ? hdr : 60));
+  }
+  if (res.status >= 500) throw new ProviderError(full, 'retry');
+  throw new ProviderError(full, 'fatal');
+}
+
+// ── Google Gemini ──
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(String(r.result).split(',')[1]);
+    r.onerror = () => reject(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+async function geminiTranscribeChunk(chunk, lang, partInfo) {
+  const langName = lang === 'it' ? 'italiano' : lang === 'en' ? 'inglese' : null;
+  const prompt =
+    `Trascrivi integralmente e parola per parola questo audio${langName ? ` in ${langName}` : ''} ` +
+    `(${partInfo}). Regole: riporta solo ciò che viene detto, senza riassumere, ` +
+    `correggere o aggiungere commenti; non inventare parti incomprensibili, segnale con [incomprensibile]; ` +
+    `vai a capo a ogni cambio di interlocutore e indica gli interlocutori come "Voce 1:", "Voce 2:" ` +
+    `(o con il nome, se qualcuno viene chiamato per nome in modo inequivocabile). ` +
+    `Rispondi solo con la trascrizione, senza introduzioni.`;
+  const data = await blobToBase64(chunk);
+  const mime = /\.(m4a|aac)$/i.test(chunk.name) ? 'audio/aac' : 'audio/mp3';
+  const model = GEMINI_MODELS[geminiModelIdx];
+  const res = await fetchWithTimeout(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': getGeminiKey(), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [{ text: prompt }, { inline_data: { mime_type: mime, data } }] }],
+        generationConfig: { temperature: 0 }
+      })
+    }, 360000, 'Gemini');
+  const body = await res.text().catch(() => '');
+  let json = null; try { json = JSON.parse(body); } catch {}
+  if (!res.ok) {
+    const msg = json?.error?.message || res.statusText;
+    const full = `Gemini (${res.status}): ${msg}`;
+    if (res.status === 404 || (res.status === 400 && /model/i.test(msg) && /not (found|supported)/i.test(msg)))
+      throw new ProviderError(full, 'model');
+    if (res.status === 429) {
+      const ri = (json?.error?.details || []).find(d => d.retryDelay);
+      const s = ri ? parseFloat(ri.retryDelay) : 30;
+      throw new ProviderError(full, 'wait', Math.ceil(s) || 30);
+    }
+    if (res.status >= 500) throw new ProviderError(full, 'retry');
+    throw new ProviderError(full, 'fatal'); // chiave errata, permessi, ecc.
+  }
+  const cand = json?.candidates?.[0];
+  const text = (cand?.content?.parts || []).map(p => p.text || '').join('').trim();
+  if (!text) throw new ProviderError(`Gemini: risposta vuota (${cand?.finishReason || json?.promptFeedback?.blockReason || 'motivo sconosciuto'})`, 'retry');
+  if (cand.finishReason === 'MAX_TOKENS') addStep('⚠ Gemini ha raggiunto la lunghezza massima di risposta: la fine di questa parte potrebbe mancare', 'warn');
+  return text;
+}
+
+// Trascrive una parte col servizio scelto; se quello non può (limite
+// raggiunto, errore persistente) passa all'altro, se ne hai la chiave.
+async function transcribeChunk(chunk, idx, total, opts) {
+  const { primary, groqModel, lang, fmt } = opts;
+  const order = primary === 'gemini' ? ['gemini', 'groq'] : ['groq', 'gemini'];
+  const withKey = order.filter(p => p === 'gemini' ? getGeminiKey() : getGroqKey());
+  // Prima i servizi disponibili, in coda quelli esclusi di recente (non si sa mai)
+  const now = Date.now();
+  const available = [...withKey.filter(p => providerDownUntil[p] <= now), ...withKey.filter(p => providerDownUntil[p] > now)];
+  if (!available.length) throw new Error('Nessuna API key disponibile per la trascrizione.');
+  const partInfo = `parte ${idx + 1} di ${total}`;
+  let lastErr = null;
+
+  for (let pi = 0; pi < available.length; pi++) {
+    const prov = available[pi];
+    const hasBackup = pi < available.length - 1;
+    const label = prov === 'gemini' ? 'Gemini' : 'Groq';
+    const stepId = `api-step-${Date.now()}-${idx}-${prov}`;
+    addStep(`Trascrizione ${partInfo} con ${label} (${formatBytes(chunk.size)})`, 'active', stepId);
+    let retries = 0;
+    while (true) {
+      try {
+        const text = prov === 'gemini'
+          ? await geminiTranscribeChunk(chunk, lang, partInfo)
+          : await groqTranscribeChunk(chunk, groqModel, lang, fmt);
+        markStep(stepId, 'done');
+        return { text, provider: prov };
+      } catch (e) {
+        lastErr = e;
+        const kind = e.kind || 'fatal';
+        if (kind === 'model' && geminiModelIdx < GEMINI_MODELS.length - 1) {
+          geminiModelIdx++;
+          addStep(`Modello Gemini non disponibile, provo ${GEMINI_MODELS[geminiModelIdx]}`, 'done');
+          continue;
+        }
+        if (kind === 'wait') {
+          const secs = e.retryAfter || 60;
+          // Con un'altra chiave disponibile si passa subito all'altro servizio
+          if (hasBackup) {
+            providerDownUntil[prov] = Date.now() + secs * 1000;
+            addStep(`${label} al limite (${e.message}): passo al servizio di riserva`, 'warn'); break;
+          }
+          if (secs > GROQ_MAX_WAIT_S) throw new Error(`${e.message}. L'attesa sarebbe di ${Math.round(secs / 60)} minuti: riprova più tardi o aggiungi una chiave dell'altro servizio.`);
+          addStep(`${label}: limite raggiunto, attendo ${Math.ceil(secs / 60)} min e riprovo da solo`, 'warn');
+          await waitWithCountdown(secs + 2, stepId, `${label}: limite orario raggiunto`);
+          continue;
+        }
+        if (kind === 'retry' && retries < 3) {
+          retries++;
+          const s = 10 * retries;
+          addStep(`${e.message}: nuovo tentativo tra ${s} s (${retries}/3)`, 'warn');
+          await sleep(s * 1000);
+          continue;
+        }
+        markStep(stepId, 'error');
+        if (kind === 'fatal') providerDownUntil[prov] = Date.now() + 30 * 60 * 1000;
+        if (hasBackup) { addStep(`${e.message}: passo al servizio di riserva`, 'warn'); break; }
+        throw new Error(e.message);
+      }
+    }
+  }
+  throw new Error(lastErr ? lastErr.message : 'Trascrizione non riuscita');
+}
+
 async function transcribeFile(qItem) {
-  const groqKey     = getGroqKey();
   const modelOpt    = $('opt-model').value;
   const lang        = $('opt-lang').value;
   const fmt         = $('opt-fmt').value;
   const bitrateKbps = parseInt($('opt-bitrate').value);
-  const CHUNK_SIZE  = 24 * 1024 * 1024;
 
-  // Resolve provider + model
-  let apiUrl, apiKey, model;
-  if (modelOpt === 'groq-turbo') {
-    apiUrl = 'https://api.groq.com/openai/v1/audio/transcriptions';
-    apiKey = groqKey;
-    model  = 'whisper-large-v3-turbo';
-  } else if (modelOpt === 'groq-v3') {
-    apiUrl = 'https://api.groq.com/openai/v1/audio/transcriptions';
-    apiKey = groqKey;
-    model  = 'whisper-large-v3';
-  } else {
-    // OpenAI fallback
-    apiUrl = 'https://api.openai.com/v1/audio/transcriptions';
-    apiKey = groqKey; // campo riusato — l'utente deve inserire chiave OAI qui
-    model  = 'whisper-1';
-  }
+  const primary   = modelOpt === 'gemini' ? 'gemini' : 'groq';
+  const groqModel = modelOpt === 'groq-v3' ? 'whisper-large-v3' : 'whisper-large-v3-turbo';
 
   addStep(`── ${qItem.name}`, 'done');
+  if (primary === 'gemini' && !getGeminiKey()) addStep('Chiave Gemini assente: uso Groq', 'warn');
+  if (primary === 'groq' && !getGroqKey()) addStep('Chiave Groq assente: uso Gemini', 'warn');
+  if (fmt === 'srt') addStep('Nota: il formato SRT è disponibile solo con Groq; le parti trascritte da Gemini sono in testo semplice', 'done');
 
   const chunks = await convertToMp3Chunks(
-    qItem.file, bitrateKbps, CHUNK_SIZE,
-    (text, state, id) => addStep(text, state, id)
+    qItem.file, bitrateKbps, PART_MAX_BYTES,
+    (text, state, id) => addStep(text, state, id),
+    PART_MAX_SECONDS
   );
 
   const total = chunks.length;
+  addStep(`${total} ${total > 1 ? 'parti' : 'parte'} da trascrivere (max 25 min ciascuna)`, 'done');
+
   const parts = [];
-  const provider = modelOpt.startsWith('groq') ? 'Groq' : 'OpenAI';
-  addStep(`${provider}: ${total} ${total>1?'parti':'parte'}`, 'done');
-
   for (let i = 0; i < total; i++) {
-    const stepId = `api-step-${Date.now()}-${i}`;
-    addStep(`Trascrizione parte ${i+1}/${total} (${formatBytes(chunks[i].size)})`, 'active', stepId);
-
-    const form = new FormData();
-    form.append('file', chunks[i], chunks[i].name);
-    form.append('model', model);
-    form.append('response_format', fmt === 'srt' ? 'srt' : 'text');
-    if (lang) form.append('language', lang);
-
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 180000);
-    let res;
-    try {
-      res = await fetch(apiUrl, {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${apiKey}` },
-        body: form,
-        signal: controller.signal
-      });
-    } catch(fetchErr) {
-      clearTimeout(timeout);
-      if (fetchErr.name === 'AbortError') throw new Error('Timeout (3 min): prova con qualità MP3 64kbps o un file più corto.');
-      throw new Error('Errore di rete: ' + fetchErr.message);
-    }
-    clearTimeout(timeout);
-    if (!res.ok) {
-      const errBody = await res.text().catch(()=>'');
-      let msg = res.statusText;
-      try { msg = JSON.parse(errBody).error?.message || msg; } catch {}
-      throw new Error(`Errore API (${res.status}): ${msg}`);
-    }
-    parts.push(await res.text());
-    markStep(stepId, 'done');
+    const r = await transcribeChunk(chunks[i], i, total, { primary, groqModel, lang, fmt });
+    parts.push(r.text);
   }
-
   return parts.join('\n\n');
 }
 
@@ -1319,8 +1533,7 @@ ${transcriptionText}`;
 
 // ── QUEUE RUNNER ──────────────────────────────────────────────────────
 async function startQueue() {
-  const key = getGroqKey();
-  if (!key) { showError('Inserisci la tua API key Groq (gsk_…).'); return; }
+  if (!hasTranscriptionKey()) { showError('Inserisci almeno una API key per la trascrizione: Gemini (AIza…) o Groq (gsk_…).'); return; }
   const anthropicKey = getAnthropicKey();
   if (!anthropicKey) { showError('Inserisci la tua API key Anthropic (sk-ant-…) per generare il verbale.'); return; }
   const pending = fileQueue.filter(q => q.status === 'pending');
@@ -1695,6 +1908,7 @@ function clearHistory() {
 function escH(s) { return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
 
 $('groq-key').addEventListener('input', updateBtn);
+$('gemini-key').addEventListener('input', updateBtn);
 $('anthropic-key').addEventListener('input', updateBtn);
 
 // ── REGISTRAZIONE DIRETTA ─────────────────────────────────────────────
@@ -1711,9 +1925,8 @@ function formatRecTime(s) {
 }
 
 async function startRecording() {
-  const groqKey = getGroqKey();
-  if (!groqKey) {
-    showError('Inserisci prima la tua API key Groq per poter trascrivere.');
+  if (!hasTranscriptionKey()) {
+    showError('Inserisci prima una API key Gemini o Groq per poter trascrivere.');
     return;
   }
 
