@@ -194,7 +194,7 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
   <span class="key-status" id="groq-key-status">Non configurata</span>
   <span style="color:var(--border-med);margin:0 4px">|</span>
   <label>API Key Gemini</label>
-  <input class="key-input" type="password" id="gemini-key" placeholder="AIza…" autocomplete="off">
+  <input class="key-input" type="password" id="gemini-key" placeholder="chiave da AI Studio" autocomplete="off">
   <button class="btn-key-save" onclick="saveGeminiKey()">Salva</button>
   <span class="key-status" id="gemini-key-status">Non configurata</span>
   <span style="color:var(--border-med);margin:0 4px">|</span>
@@ -451,9 +451,11 @@ function saveGroqKey() {
 }
 function saveGeminiKey() {
   const v = $('gemini-key').value.trim();
-  if (!v.startsWith('AIza')) { showStatus('gemini-key-status', 'Formato non valido (deve iniziare con AIza)', 'err'); return; }
+  // Google usa più formati di chiave (AIza…, AQ.…): si controlla solo che sembri una chiave;
+  // la verifica vera la fa Gemini al primo invio
+  if (v.length < 20 || /\s/.test(v)) { showStatus('gemini-key-status', 'Chiave troppo corta o con spazi: ricopiala da AI Studio', 'err'); return; }
   try { localStorage.setItem('gemini_key', v); } catch {}
-  showStatus('gemini-key-status', '✓ Salvata nel browser', 'ok');
+  showStatus('gemini-key-status', '✓ Salvata nel browser (verrà verificata al primo invio)', 'ok');
   applyDefaultModel();
   updateBtn();
   saveKeysToChrome();
@@ -1533,7 +1535,7 @@ ${transcriptionText}`;
 
 // ── QUEUE RUNNER ──────────────────────────────────────────────────────
 async function startQueue() {
-  if (!hasTranscriptionKey()) { showError('Inserisci almeno una API key per la trascrizione: Gemini (AIza…) o Groq (gsk_…).'); return; }
+  if (!hasTranscriptionKey()) { showError('Inserisci almeno una API key per la trascrizione: Gemini o Groq (gsk_…).'); return; }
   const anthropicKey = getAnthropicKey();
   if (!anthropicKey) { showError('Inserisci la tua API key Anthropic (sk-ant-…) per generare il verbale.'); return; }
   const pending = fileQueue.filter(q => q.status === 'pending');
