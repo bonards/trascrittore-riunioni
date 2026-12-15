@@ -1,0 +1,698 @@
+<!DOCTYPE html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lista della spesa</title>
+<meta name="theme-color" content="#ffffff">
+<style>
+  :root{
+    --bg:#f6f5f2; --card:#ffffff; --ink:#1d1d1b; --muted:#6b6a66; --line:#dddad3;
+    --accent:#7a2335; --accent-soft:#f4e9eb; --ok:#2f6b4f; --warn:#9a5b00;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--ink);
+    font:17px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Calibri,Roboto,Helvetica,Arial,sans-serif}
+  header{position:sticky;top:0;z-index:5;background:var(--card);border-bottom:1px solid var(--line)}
+  .top{display:flex;align-items:center;justify-content:space-between;padding:12px 16px 6px}
+  h1{font-size:20px;margin:0;font-weight:700}
+  .count{color:var(--muted);font-size:15px}
+  nav{display:flex;gap:4px;padding:0 10px 8px;overflow-x:auto}
+  nav button{flex:1;min-width:max-content;border:0;background:none;padding:9px 8px;border-radius:8px;
+    font:inherit;font-size:16px;color:var(--muted);cursor:pointer}
+  nav button.on{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  main{max-width:720px;margin:0 auto;padding:14px 12px 90px}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:12px}
+  .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+  .seg button{border:0;background:var(--card);padding:9px 14px;font:inherit;font-size:16px;cursor:pointer;color:var(--ink)}
+  .seg button.on{background:var(--ink);color:#fff}
+  select,input[type=text],input[type=password],textarea{font:inherit;font-size:16px;border:1px solid var(--line);
+    border-radius:9px;padding:9px 10px;background:#fff;color:var(--ink);max-width:100%}
+  textarea{width:100%;min-height:180px;resize:vertical}
+  .btn{border:1px solid var(--line);background:#fff;border-radius:9px;padding:10px 14px;font:inherit;font-size:16px;cursor:pointer;color:var(--ink)}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+  .btn.small{padding:6px 10px;font-size:15px}
+  .btn:disabled{opacity:.5;cursor:default}
+  .sec{margin:16px 0 6px}
+  .sec h2{font-size:18px;margin:0;display:flex;justify-content:space-between;align-items:baseline;gap:8px}
+  .sec h2 .n{font-size:15px;color:var(--muted);font-weight:400}
+  .sec .note{font-size:14px;color:var(--muted);margin-top:2px}
+  .sec.todo h2{color:var(--warn)}
+  .sec.shop h2{color:var(--accent)}
+  ul.items{list-style:none;margin:6px 0 0;padding:0;background:var(--card);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  ul.items li{display:flex;align-items:center;gap:10px;padding:11px 12px;border-top:1px solid var(--line)}
+  ul.items li:first-child{border-top:0}
+  ul.items input[type=checkbox]{width:24px;height:24px;accent-color:var(--ok);flex:none}
+  .it{flex:1;min-width:0}
+  .it .t{font-size:18px;word-wrap:break-word}
+  .it .s{font-size:14px;color:var(--muted)}
+  li.done .t{text-decoration:line-through;color:var(--muted)}
+  .more{border:0;background:none;font-size:22px;line-height:1;color:var(--muted);padding:4px 8px;cursor:pointer}
+  .edit{display:flex;gap:6px;flex-wrap:wrap;padding:0 12px 12px 46px}
+  .edit select{flex:1;min-width:180px}
+  .muted{color:var(--muted)}
+  .small{font-size:15px}
+  .empty{text-align:center;color:var(--muted);padding:40px 10px}
+  .msg{padding:10px 12px;border-radius:9px;margin:8px 0;font-size:16px}
+  .msg.ok{background:#e9f3ee;color:var(--ok)}
+  .msg.err{background:#fbeceb;color:#8a1f1a}
+  .msg.info{background:#f1efe9;color:var(--ink)}
+  .bottom{position:fixed;left:0;right:0;bottom:0;background:var(--card);border-top:1px solid var(--line);
+    padding:10px 12px calc(10px + env(safe-area-inset-bottom));display:flex;gap:8px;justify-content:center;z-index:4}
+  .bottom .btn{flex:1;max-width:220px}
+  label.chk{display:flex;gap:8px;align-items:center;font-size:16px;margin:10px 0}
+  label.chk input{width:20px;height:20px}
+  .secedit{border:1px solid var(--line);border-radius:10px;padding:10px;margin:10px 0;background:#fff}
+  .secedit .head{display:flex;gap:6px;align-items:center}
+  .secedit .head input{flex:1;min-width:0}
+  .chips{display:flex;flex-direction:column;gap:6px;margin-top:8px}
+  .chip{display:flex;gap:8px;align-items:center;justify-content:space-between;font-size:15px;border-top:1px dashed var(--line);padding-top:6px}
+  .chip select{font-size:15px;padding:5px 6px;max-width:55%}
+  .spinner{display:inline-block;width:16px;height:16px;border:2px solid #ccc;border-top-color:var(--accent);border-radius:50%;animation:sp 1s linear infinite;vertical-align:-3px;margin-right:6px}
+  @keyframes sp{to{transform:rotate(360deg)}}
+  .hidden{display:none!important}
+  details summary{cursor:pointer;font-weight:600}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Lista della spesa</h1><span class="count" id="count"></span></div>
+  <nav>
+    <button data-tab="lista" class="on">Lista</button>
+    <button data-tab="aggiungi">Aggiungi</button>
+    <button data-tab="negozi">Corsie</button>
+    <button data-tab="impostazioni">Impostazioni</button>
+  </nav>
+</header>
+
+<main>
+  <!-- LISTA -->
+  <section id="tab-lista">
+    <div class="card">
+      <div class="row">
+        <div class="seg" id="viewSeg">
+          <button data-view="corsia">Per corsia</button>
+          <button data-view="reparto">Per reparto</button>
+        </div>
+        <select id="storeSel" aria-label="Supermercato"></select>
+      </div>
+    </div>
+    <div id="listOut"></div>
+  </section>
+
+  <!-- AGGIUNGI -->
+  <section id="tab-aggiungi" class="hidden">
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:18px">Dalla foto della lavagna</h2>
+      <p class="muted small" style="margin:0 0 10px">L'app legge la scrittura a mano, separa le voci degli altri negozi (es. Tagiura) e le smista per reparto.</p>
+      <div id="photoArea"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:18px">Scrivi a mano</h2>
+      <p class="muted small" style="margin:0 0 8px">Una voce per riga. Per un altro negozio scrivi una riga col nome seguito da due punti, ad esempio <b>Tagiura:</b>, e sotto le sue voci. La riga <b>Supermercato:</b> torna al supermercato.</p>
+      <textarea id="txtIn" placeholder="capperi&#10;carta igienica&#10;riso carnaroli&#10;&#10;Tagiura:&#10;pomodorini&#10;zucchine"></textarea>
+      <label class="chk"><input type="checkbox" id="replaceTxt"> Nuova spesa: cancella prima la lista attuale</label>
+      <button class="btn primary" id="addTxt">Aggiungi alla lista</button>
+      <div id="addMsg"></div>
+    </div>
+  </section>
+
+  <!-- NEGOZI -->
+  <section id="tab-negozi" class="hidden">
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:18px">Supermercati</h2>
+      <p class="muted small" style="margin:0 0 10px">Scegli un supermercato per cambiare l'ordine delle corsie o spostare un reparto da una corsia all'altra.</p>
+      <div class="row"><select id="editStoreSel"></select><button class="btn small" id="delStore">Elimina</button><button class="btn small" id="resetStore">Ripristina originale</button></div>
+      <div id="storeEditor"></div>
+      <button class="btn small" id="addSection" style="margin-top:6px">+ Nuova sezione</button>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:18px">Nuovo supermercato dalle foto dei cartelli</h2>
+      <p class="muted small" style="margin:0 0 10px">Fotografa i cartelli appesi sopra le corsie, anche più di uno per corsia, e caricali tutti insieme.</p>
+      <div id="newStoreArea"></div>
+    </div>
+  </section>
+
+  <!-- IMPOSTAZIONI -->
+  <section id="tab-impostazioni" class="hidden">
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:18px">Chiave Gemini</h2>
+      <p class="muted small" style="margin:0 0 10px">Serve solo per leggere le foto. Resta salvata su questo telefono e non viene inviata altrove che a Google. Senza chiave l'app funziona lo stesso, scrivendo le voci a mano.</p>
+      <input type="password" id="keyIn" placeholder="Incolla la chiave API" style="width:100%">
+      <div class="row" style="margin-top:8px">
+        <label class="small muted" for="modelIn">Modello</label>
+        <input type="text" id="modelIn" list="models" style="flex:1">
+        <datalist id="models"><option value="gemini-3.6-flash"><option value="gemini-3.8-flash"><option value="gemini-3.5-flash"><option value="gemini-2.5-flash"></datalist>
+      </div>
+      <div class="row" style="margin-top:10px"><button class="btn primary" id="saveKey">Salva</button><button class="btn" id="clearKey">Rimuovi chiave</button></div>
+      <div id="keyMsg"></div>
+    </div>
+    <div class="card">
+      <h2 style="margin:0 0 6px;font-size:18px">Copia le impostazioni su un altro telefono</h2>
+      <p class="muted small" style="margin:0 0 10px">Il file contiene i supermercati aggiunti o modificati e le parole che l'app ha imparato. La chiave non viene inclusa.</p>
+      <div class="row"><button class="btn" id="exportBtn">Esporta file</button><label class="btn">Importa file<input type="file" id="importIn" accept=".json,application/json" class="hidden"></label></div>
+      <div id="ioMsg"></div>
+    </div>
+  </section>
+</main>
+
+<div class="bottom" id="bottomBar">
+  <button class="btn" id="shareBtn">Condividi</button>
+  <button class="btn" id="clearDone">Togli spuntati</button>
+  <button class="btn" id="clearAll">Svuota</button>
+</div>
+
+<script>
+"use strict";
+/* ---------- Reparti generici e sottocategorie ---------- */
+const MACROS = ["Frutta e verdura","Pane e forno","Latte, uova e frigo","Salumi e formaggi","Carne e pesce",
+  "Colazione e dolci","Pasta, riso e farine","Conserve e condimenti","Snack e aperitivo","Bevande",
+  "Vini e alcolici","Surgelati","Pulizia casa","Igiene e cura persona","Carta, bambini e casalinghi","Animali","Varie"];
+
+// [id, etichetta, reparto, parole chiave separate da |]
+const SUBS_RAW = [
+ ["ortofrutta","Frutta e verdura","Frutta e verdura","frutta|verdura|mela|mele|pera|pere|banan|arance|arancia|limon|lime|mandarin|clementin|pompelm|kiwi|uva|fragol|ananas|melone|anguria|pesca|pesche|albicocc|cilieg|prugn|avocado|mirtill|lampon|castagn|cachi|pomodor|zucchin|zucca|cavol|cavolfior|verza|broccol|insalat|lattug|rucola|spinac|bietol|radicc|indivia|scarola|valeriana|carot|patat|cipoll|aglio|scalogn|porro|porri|sedano|finocch|peperon|melanzan|cetriol|ravanell|carciof|asparag|fagiolin|piselli freschi|champignon|funghi freschi|prezzemol|basilic|rosmarin|salvia|menta|timo|erba cipollina|zenzero|erbe aromatiche"],
+ ["pane","Pane e focacce","Pane e forno","pane|panin|focacc|piadin|baguette|ciabatt|michetta|tramezzin|pan carre|pancarre|pane in cassetta|brioche fresc"],
+ ["latte_fresco","Latte fresco","Latte, uova e frigo","latte|latte fresco|latte intero|latte scremato|latte parzialmente"],
+ ["latte_uht","Latte UHT","Latte, uova e frigo","latte uht|latte a lunga conservazione|latte lunga conservazione"],
+ ["burro","Burro e margarina","Latte, uova e frigo","burro|margarin"],
+ ["yogurt","Yogurt e dessert","Latte, uova e frigo","yogurt|yoghurt|skyr|kefir|budin|dessert|panna cotta|tiramisu"],
+ ["panna","Panna e besciamella","Latte, uova e frigo","panna|besciamell"],
+ ["uova","Uova","Latte, uova e frigo","uova|uovo"],
+ ["pasta_fresca","Pasta fresca e gnocchi","Latte, uova e frigo","pasta fresca|gnocchi|tortellin|ravioli|agnolotti|cappelletti|piadine fresche|pasta sfoglia|pasta brisee|pasta frolla|pizza fresca"],
+ ["salumi","Salumi","Salumi e formaggi","prosciutt|salame|salami|mortadell|bresaol|speck|wurstel|pancett|coppa|lardo|cotto|crudo|affettat"],
+ ["formaggi","Formaggi","Salumi e formaggi","formagg|parmigian|grana|mozzarell|ricotta|stracchin|gorgonzol|pecorin|burrata|scamorz|provola|emmental|fontina|mascarpone|philadelphia|feta|taleggio|crescenza|asiago|caciotta|squacquerone|brie|camembert|robiola|fiocchi di latte"],
+ ["carne","Carne","Carne e pesce","carne|pollo|petto di pollo|manzo|maiale|vitell|tacchin|salsicc|macinat|hamburger|bistecc|fettin|cotolett|arrosto|spezzatin|conigli|agnell|polpett|braciol|scaloppin|filetto|lonza|costin"],
+ ["pesce","Pesce","Carne e pesce","pesce|salmone|orata|branzin|spigola|gamber|scampi|cozze|vongol|calamar|seppi|polpo|merluzz|baccala|tonno fresco|pesce spada|platessa|sogliola"],
+ ["fette_biscottate","Fette biscottate","Colazione e dolci","fette biscottate|fetta biscottata|pane tostato|wasa"],
+ ["cereali","Cereali e barrette","Colazione e dolci","cereali|muesli|corn flakes|cornflakes|granola|barrett|fiocchi d avena|fiocchi di avena|avena"],
+ ["biscotti","Biscotti","Colazione e dolci","biscott|frollin|gocciole|pan di stelle|macine|abbracci|oro saiwa|digestive"],
+ ["biscotti_pasticceria","Biscotti di pasticceria","Colazione e dolci","pasticceria|cantucci|amaretti|savoiardi|wafer|krumiri"],
+ ["merendine","Merendine","Colazione e dolci","merendin|crostatin|plumcake|plum cake|brioche|croissant|cornett|kinder|tortina|tortine|snack dolc"],
+ ["caramelle","Caramelle","Colazione e dolci","caramell|gomme da masticare|chewing gum|mentine|liquirizi|gelatine"],
+ ["cioccolato","Cioccolato","Colazione e dolci","cioccolat|tavoletta|ovetti|pralin|cioccolatini"],
+ ["marmellate","Marmellate e creme spalmabili","Colazione e dolci","marmellat|confettur|nutella|crema spalmabile|crema di nocciole|nocciolata|burro di arachidi"],
+ ["miele","Miele","Colazione e dolci","miele"],
+ ["caffe","Caffè","Colazione e dolci","caffe|capsul|cialde|orzo solubile|caffe d orzo|ginseng|decaffeinato|moka"],
+ ["te","Tè, tisane e infusi","Colazione e dolci","te|the|tisan|camomill|infus|tè verde|te verde|karkade"],
+ ["preparati_dolci","Preparati per dolci","Colazione e dolci","lievito|preparato per|preparati per|vanillin|cacao|zucchero a velo|colla di pesce|gocce di cioccolato|canditi|aromi per dolci|decorazioni"],
+ ["zucchero","Zucchero e dolcificanti","Colazione e dolci","zucchero|zucchero di canna|dolcificant|stevia|saccarina|fruttosio"],
+ ["bevande_vegetali","Bevande vegetali","Latte, uova e frigo","latte vegetale|latte di soia|latte di mandorl|latte di riso|latte di avena|latte d avena|bevanda vegetale|bevande vegetali|bevanda di soia|bevanda di avena|bevanda di mandorl|drink di avena|alpro"],
+ ["frutta_secca","Frutta secca","Snack e aperitivo","frutta secca|noci|mandorl|nocciol|pistacch|anacard|arachid|uvetta|uva passa|datter|prugne secche|albicocche secche|fichi secchi|pinoli|semi di"],
+ ["integratori","Integratori alimentari","Varie","integrator|vitamin|magnesio|potassio|proteine in polvere"],
+ ["pasta","Pasta secca","Pasta, riso e farine","pasta|spaghett|penne|fusill|rigaton|linguin|maccheron|farfalle|bucatin|mezze maniche|paccheri|orecchiette|ditalini|pastina|vermicell|trofie|sedani|tortiglioni|conchiglie|caserecce|ziti|mafald"],
+ ["pasta_uovo","Pasta all'uovo","Pasta, riso e farine","pasta all uovo|tagliatell|fettuccin|pappardell|lasagn|tagliolin|cannellon|tajarin"],
+ ["riso","Riso e cereali","Pasta, riso e farine","riso|carnaroli|arborio|basmati|vialone|orzo perlato|orzo|farro|quinoa|cous cous|couscous|bulgur|miglio|grano saraceno"],
+ ["farina","Farina e polenta","Pasta, riso e farine","farina|polenta|semola|fecola|amido di mais|maizena|pangrattato|pane grattugiato"],
+ ["funghi_secchi","Funghi secchi","Conserve e condimenti","funghi secchi|porcini secchi|funghi porcini secchi"],
+ ["conserve_pomodoro","Conserve di pomodoro","Conserve e condimenti","passata|pelati|polpa di pomodoro|pomodori pelati|concentrato di pomodoro|pomodorini in scatola|sugo di pomodoro"],
+ ["sughi","Sughi pronti","Conserve e condimenti","sugo|sughi|pesto|ragu|sugo pronto|salsa pronta"],
+ ["vegetali_scatola","Vegetali in scatola","Conserve e condimenti","in scatola|mais|piselli|fagioli|ceci|lenticchie in scatola|fagioli borlotti|fagioli cannellini|legumi in scatola"],
+ ["legumi_secchi","Legumi secchi","Conserve e condimenti","legumi secchi|lenticchie|ceci secchi|fagioli secchi|piselli secchi|legumi|cicerchie"],
+ ["olio_aceto","Olio e aceto","Conserve e condimenti","olio|olio extravergine|olio di oliva|olio di semi|aceto|balsamico|glassa"],
+ ["sale","Sale","Conserve e condimenti","sale|sale grosso|sale fino"],
+ ["sottaceti","Sottaceti e sottoli","Conserve e condimenti","capperi|olive|sottacet|sottol|carciofini|cetriolini|giardiniera|cipolline|peperoncini ripieni|pomodori secchi"],
+ ["salse","Ketchup, maionese e salse","Conserve e condimenti","ketchup|maionese|senape|mostarda|salsa|salse|tabasco|worcester|barbecue|salsa tonnata|salsa rosa"],
+ ["conserve_carne_pesce","Conserve di carne e pesce","Conserve e condimenti","tonno|sgombro|acciugh|alici|sardine|salmone affumicato|carne in scatola|simmenthal|filetti di"],
+ ["dadi","Dadi e piatti pronti","Conserve e condimenti","dado|dadi|brodo|granulare|zuppa|zuppe|minestra|vellutat|piatti pronti|piatto pronto|insalatissime"],
+ ["cibi_mondo","Cibi dal mondo","Conserve e condimenti","salsa di soia|soia|shoyu|tamari|noodles|ramen|tortillas|tortilla|tacos|curry|latte di cocco|wasabi|alghe|nori|miso|zenzero sottaceto|riso per sushi|sushi|kimchi|tahina|hummus|sriracha|mirin|teriyaki"],
+ ["spezie","Spezie","Conserve e condimenti","spezie|pepe|origano|paprika|cannella|noce moscata|curcuma|peperoncino|zafferano|cumino|chiodi di garofano|alloro|erbe di provenza|semi di finocchio"],
+ ["crackers","Crackers e gallette","Snack e aperitivo","cracker|gallett|schiacciatin|tarall|friselle|bruschett"],
+ ["grissini","Grissini","Snack e aperitivo","grissin"],
+ ["patatine","Patatine e snack salati","Snack e aperitivo","patatin|chips|pop corn|popcorn|salatin|snack salat|pringles|tortilla chips|noccioline salate"],
+ ["frutta_sciroppata","Frutta sciroppata e purea","Snack e aperitivo","frutta sciroppata|sciroppata|purea|puree|composta|frullato di frutta|mela grattugiata"],
+ ["acqua","Acqua minerale","Bevande","acqua|acqua minerale|acqua frizzante|acqua naturale|acqua gassata|levissima|san pellegrino"],
+ ["bibite","Bibite","Bevande","bibit|coca cola|cola|aranciata|limonata|gassosa|chinotto|tè freddo|te freddo|estathe|sprite|fanta|tonica|acqua tonica|ginger|energy drink|red bull|cedrata"],
+ ["succhi","Succhi di frutta","Bevande","succo|succhi|spremuta|nettare|smoothie"],
+ ["sciroppi","Sciroppi","Bevande","sciropp|orzata|menta sciroppo|granatina"],
+ ["bevande_sali","Bevande con sali minerali","Bevande","sali minerali|gatorade|powerade|isotonic"],
+ ["bicarbonato","Bicarbonato","Pulizia casa","bicarbonato"],
+ ["birra","Birra","Vini e alcolici","birra|birre|lager|ipa|weiss"],
+ ["vini","Vini","Vini e alcolici","vino|vini|rosso|bianco|rose|chianti|barbera|nebbiolo|lambrusco|vermentino|pinot|chardonnay|sauvignon|merlot|montepulciano|primitivo|nero d avola"],
+ ["spumanti","Spumanti e champagne","Vini e alcolici","spumant|prosecco|champagne|franciacorta|trento doc|moscato|asti|bollicin"],
+ ["aperitivi","Aperitivi","Vini e alcolici","aperitiv|aperol|campari|martini|crodino|sanbitter|bitter|vermouth|spritz"],
+ ["liquori","Liquori e distillati","Vini e alcolici","liquor|distillat|grappa|whisky|vodka|gin|rum|amaro|limoncello|brandy|cognac|sambuca|tequila"],
+ ["gelati","Gelati","Surgelati","gelat|ghiacciol|cornetto gelato|coppetta|magnum"],
+ ["surgelati","Surgelati","Surgelati","surgelat|congelat|bastoncini|sofficini|minestrone surgelato|pizza surgelata|spinaci surgelati|piselli surgelati|patatine surgelate|findus|ghiaccio"],
+ ["pellicole","Pellicole e alluminio","Carta, bambini e casalinghi","pellicol|alluminio|carta forno|carta da forno|sacchetti gelo|sacchetti freezer|sacchetti per alimenti|domopak|cuki|rotolo alluminio"],
+ ["vaschette","Vaschette per alimenti","Carta, bambini e casalinghi","vaschett|contenitori per alimenti|stampi usa e getta"],
+ ["casalinghi","Casalinghi","Carta, bambini e casalinghi","casaling|mocio|scopa|paletta|secchio|strizzatore|bastone|ricambio mocio|stendino|mollette|pentol|padell|utensil|mestolo|coltell|tagliere|tovaglia|grembiul|accendin|fiammifer|candel|appendin|tappo|apribottiglie|cavatappi"],
+ ["stoviglie_monouso","Stoviglie monouso","Carta, bambini e casalinghi","monouso|piatti di carta|piatti di plastica|bicchieri di plastica|bicchieri di carta|posate di plastica|cannucce|tovagliette"],
+ ["carta_casa","Carta casa e tovaglioli","Carta, bambini e casalinghi","carta casa|carta cucina|scottex|rotoloni|tovagliol|asciugatutto|carta assorbente"],
+ ["carta_igienica","Carta igienica","Carta, bambini e casalinghi","carta igienica|carta igenica"],
+ ["fazzoletti","Fazzoletti di carta","Carta, bambini e casalinghi","fazzolett|tempo|kleenex|veline"],
+ ["salviettine","Salviettine","Carta, bambini e casalinghi","salviett|salviettine umidificate|salviette umide"],
+ ["pannolini","Pannolini","Carta, bambini e casalinghi","pannolin|pannolon|traverse"],
+ ["alimenti_bambini","Alimenti per bambini","Carta, bambini e casalinghi","omogeneizzat|alimenti per bambini|pappa|latte in polvere|biscotti per bambini|plasmon|mellin"],
+ ["cancelleria","Cancelleria","Carta, bambini e casalinghi","cancelleri|quadern|matit|penna biro|biro|evidenziator|nastro adesivo|scotch|colla|forbici|buste|carta da regalo|blocchetto|post it|gomma da cancellare"],
+ ["multimediale","Pile e multimediale","Carta, bambini e casalinghi","pile|pila|batteri|lampadin|cuffie|chiavetta usb|chiavetta|dvd|prolunga|ciabatta elettrica|spina|adattatore"],
+ ["telefonia","Accessori telefonia","Carta, bambini e casalinghi","caricatore|cavo usb|cavetto|power bank|powerbank|custodia telefono|cover"],
+ ["libri","Libri e riviste","Varie","libro|libri|rivista|riviste|giornale|settimana enigmistica"],
+ ["accessori_auto","Accessori auto","Varie","accessori auto|auto|tergicristall|liquido lavavetri|antigelo|olio motore"],
+ ["detersivi_bucato","Detersivi per bucato","Pulizia casa","bucato|lavatrice|detersivo lavatrice|detersivo per bucato|smacchiator|dash|dixan|perlana|capsule lavatrice|napisan|anticalcare lavatrice|calfort|calgon|cattura colore|acchiappacolore"],
+ ["ammorbidenti","Ammorbidenti","Pulizia casa","ammorbident|coccolino|vernel"],
+ ["detersivi_stoviglie","Detersivi per stoviglie e spugne","Pulizia casa","stoviglie|piatti a mano|detersivo piatti|lavastoviglie|pastiglie lavastoviglie|brillantante|sale lavastoviglie|finish|svelto|pril|spugn|spugne piatti|paglietta|pagliette|scottex spugna"],
+ ["pulizia_casa","Pulizia casa","Pulizia casa","pulizia|vetril|sgrassator|anticalcare|lysoform|cif|chanteclair|ace|amuchina|disinfettante superfici|pavimenti|detergente pavimenti|mastrolindo|mastro lindo|vetri|acciaio|wc|bagno pulito|anticalcare bagno|stura|idraulico liquido|cera|panno|panni|guanti|swiffer|piumino|sacchi spazzatura|sacchetti spazzatura|sacchi immondizia|sacchetti immondizia|sacchetti per rifiuti|insetticid|antitarme|zanzar"],
+ ["detersivi_casa","Detersivi per la casa","Pulizia casa","detersivo|detersivi|detergente|detergenti"],
+ ["candeggina","Candeggina","Pulizia casa","candeggin|varechina|ace candeggina"],
+ ["deodoranti_ambiente","Deodoranti per ambiente","Pulizia casa","deodorante ambiente|deodoranti ambiente|profumatore|profuma ambient|ambi pur|glade|diffusore|bastoncini profumati|spray ambiente"],
+ ["acqua_distillata","Acqua distillata","Pulizia casa","acqua distillata|acqua demineralizzata"],
+ ["depilazione","Depilazione","Igiene e cura persona","depilazion|depilator|ceretta|strisce depilatorie|crema depilatoria"],
+ ["rasatura","Rasatura","Igiene e cura persona","rasatur|rasoio|rasoi|lamett|schiuma da barba|gel da barba|dopobarba|gillette"],
+ ["bagno_doccia","Bagno e doccia schiuma","Igiene e cura persona","bagnoschiuma|bagno schiuma|doccia schiuma|docciaschiuma|gel doccia|sali da bagno"],
+ ["igiene_intima","Igiene intima e saponi","Igiene e cura persona","sapone|saponi|saponett|sapone liquido|igiene intima|detergente intimo|assorbent|salvaslip|tampon"],
+ ["igiene_orale","Igiene orale","Igiene e cura persona","dentifric|spazzolin|collutori|filo interdentale|scovolin|testine spazzolino"],
+ ["cura_capelli","Cura capelli","Igiene e cura persona","shampoo|shampo|balsamo|capelli|tinta|lacca|gel per capelli|maschera capelli"],
+ ["cura_viso_corpo","Cura viso e corpo","Igiene e cura persona","crema viso|crema corpo|crema mani|crema|struccant|latte detergente|tonico|deodorante|deodoranti|crema solare|solare|burrocacao|labbra|cotton fioc|dischetti|lozione"],
+ ["manicure","Manicure e pedicure","Igiene e cura persona","manicure|pedicure|lima per unghie|limetta|smalto|acetone|tagliaunghie"],
+ ["automedicazione","Automedicazione e sanitari","Igiene e cura persona","cerott|garze|garza|bende|disinfettante|acqua ossigenata|alcol|alcool|termometr|cotone idrofilo|mascherin|siringhe|ghiaccio istantaneo|tachipirina|paracetamolo|aspirina|ibuprofene|oki|moment"],
+ ["cibo_animali","Cibo per animali","Animali","cibo per gatti|cibo per cani|cibo gatto|cibo cane|crocchett|scatolette gatto|scatolette cane|bocconcini|friskies|whiskas|felix|gourmet|sheba|purina|snack per cani|snack per gatti|croccantini"],
+ ["cura_animali","Cura animali domestici","Animali","lettiera|sabbietta|antiparassitar|guinzaglio|cura animali|traversine cane|sacchetti cane"]
+];
+const SUBS = {};
+SUBS_RAW.forEach(([id,label,macro,kw])=>{SUBS[id]={id,label,macro,kws:kw.split("|").map(norm).filter(Boolean)}});
+
+/* ---------- Esselunga Via Washington (dai cartelli fotografati) ---------- */
+const BUILTIN_STORES = [{
+  id:"esselunga-washington", name:"Esselunga Via Washington", builtin:true,
+  sections:[
+    {name:"Frutta e verdura", subs:["ortofrutta"]},
+    {name:"Corsia 1", subs:["latte_fresco","latte_uht","burro","frutta_secca","bevande_vegetali","integratori","fette_biscottate","cereali","conserve_pomodoro","sughi","yogurt","panna","uova"]},
+    {name:"Corsia 2", subs:["casalinghi","pellicole","vaschette","pasta","pasta_uovo","vegetali_scatola","olio_aceto","sale","sottaceti","salse","legumi_secchi","conserve_carne_pesce","dadi","cibi_mondo","spezie"]},
+    {name:"Corsia 3", subs:["caffe","te","biscotti","biscotti_pasticceria","merendine","preparati_dolci","caramelle","cioccolato","marmellate","miele","farina","funghi_secchi","riso"]},
+    {name:"Corsia 4", subs:["detersivi_bucato","ammorbidenti","detersivi_stoviglie","detersivi_casa","pulizia_casa","deodoranti_ambiente","acqua_distillata","depilazione","rasatura","bagno_doccia","igiene_intima","igiene_orale","cura_capelli","cura_viso_corpo","manicure","automedicazione"]},
+    {name:"Corsia 5", subs:["carta_igienica","fazzoletti","candeggina","salviettine","pannolini","alimenti_bambini","bevande_sali","bicarbonato","birra","bibite","sciroppi"]},
+    {name:"Corsia 6", subs:["vini","spumanti","aperitivi","liquori","cibo_animali","cura_animali","accessori_auto","carta_casa","cancelleria"]},
+    {name:"Corsia 7", subs:["gelati","surgelati","multimediale","telefonia","libri"]},
+    {name:"Corsia 8", subs:["zucchero","acqua","grissini","crackers","patatine","succhi","frutta_sciroppata","stoviglie_monouso"]},
+    {name:"Pane e dolci", subs:["pane"]},
+    {name:"Banchi freschi e frigo", subs:["salumi","formaggi","pasta_fresca","carne","pesce"]}
+  ]
+}];
+
+/* ---------- Utilità ---------- */
+function norm(s){return String(s||"").toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g,"")
+  .replace(/[’'`´]/g," ").replace(/[^a-z0-9 ]+/g," ").replace(/\s+/g," ").trim()}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]))}
+function uid(){return Math.random().toString(36).slice(2,10)+Date.now().toString(36).slice(-4)}
+function cap(s){s=String(s||"").trim();return s?s.charAt(0).toUpperCase()+s.slice(1):s}
+const LS = {
+  get(k,d){try{const v=localStorage.getItem("spesa."+k);return v==null?d:JSON.parse(v)}catch(e){return d}},
+  set(k,v){try{localStorage.setItem("spesa."+k,JSON.stringify(v))}catch(e){}}
+};
+const $ = s=>document.querySelector(s);
+
+/* ---------- Stato ---------- */
+let items = LS.get("items",[]);
+let learned = LS.get("learned",{});          // testo normalizzato -> id sottocategoria
+let savedStores = LS.get("stores",{});       // id -> store (modificati o nuovi)
+let view = LS.get("view","corsia");
+let storeId = LS.get("store","esselunga-washington");
+let openEdit = null;
+
+function saveItems(){LS.set("items",items)}
+function stores(){
+  const out = BUILTIN_STORES.map(s=>savedStores[s.id]?{...savedStores[s.id],builtin:true}:s);
+  Object.values(savedStores).forEach(s=>{if(!BUILTIN_STORES.find(b=>b.id===s.id))out.push(s)});
+  return out;
+}
+function getStore(id){return stores().find(s=>s.id===id)||stores()[0]}
+
+/* ---------- Classificazione ---------- */
+function classify(text){
+  const n = norm(text);
+  if(!n) return null;
+  if(learned[n] && SUBS[learned[n]]) return learned[n];
+  const hay = " "+n+" ";
+  let best=null, bestLen=0;
+  for(const id in SUBS){
+    for(const kw of SUBS[id].kws){
+      if(kw.length>bestLen && hay.indexOf(" "+kw)!==-1){best=id;bestLen=kw.length}
+    }
+  }
+  return best;
+}
+function learn(text,sub){const n=norm(text);if(n&&sub){learned[n]=sub;LS.set("learned",learned)}}
+
+/* ---------- Aggiunta voci ---------- */
+function addItems(list, replace){
+  if(replace) items=[];
+  const seen = new Set(items.map(i=>norm(i.shop)+"|"+norm(i.text)));
+  let added=0;
+  list.forEach(o=>{
+    const text=cap(o.text); if(!text) return;
+    const shop=cap(o.shop||"");
+    const key=norm(shop)+"|"+norm(text);
+    if(seen.has(key)) return; seen.add(key);
+    let sub = (o.sub && SUBS[o.sub]) ? o.sub : null;
+    const local = classify(text);
+    if(learned[norm(text)]) sub = learned[norm(text)]; else if(!sub) sub = local;
+    items.push({id:uid(),text,shop,sub,done:false}); added++;
+  });
+  saveItems(); render();
+  return added;
+}
+function parseText(txt){
+  const out=[]; let shop="";
+  txt.split(/\r?\n/).forEach(line=>{
+    let l=line.replace(/^[\s\-•*·–]+/,"").trim();
+    if(!l) return;
+    const m=l.match(/^(.+?):\s*(.*)$/);
+    if(m){
+      const name=m[1].trim();
+      shop = /^(supermercato|esselunga|super)$/i.test(name)?"":name;
+      if(m[2]) m[2].split(/[,;]/).forEach(x=>{x=x.trim();if(x)out.push({text:x,shop})});
+      return;
+    }
+    out.push({text:l,shop});
+  });
+  return out;
+}
+
+/* ---------- Gemini ---------- */
+function gemKey(){return LS.get("key","")}
+function gemModel(){return LS.get("model","gemini-3.6-flash")||"gemini-3.6-flash"}
+function subsCatalog(){return Object.values(SUBS).map(s=>s.id+" = "+s.label).join("\n")}
+async function resizeImage(file,max=1600){
+  const url=URL.createObjectURL(file);
+  try{
+    const img=await new Promise((res,rej)=>{const i=new Image();i.onload=()=>res(i);i.onerror=rej;i.src=url});
+    const r=Math.min(1,max/Math.max(img.width,img.height));
+    const c=document.createElement("canvas");c.width=Math.round(img.width*r);c.height=Math.round(img.height*r);
+    c.getContext("2d").drawImage(img,0,0,c.width,c.height);
+    return c.toDataURL("image/jpeg",0.85).split(",")[1];
+  } finally {URL.revokeObjectURL(url)}
+}
+async function gemini(prompt, images){
+  const key=gemKey(); if(!key) throw new Error("Manca la chiave Gemini (Impostazioni).");
+  const parts=[{text:prompt}];
+  (images||[]).forEach(b64=>parts.push({inline_data:{mime_type:"image/jpeg",data:b64}}));
+  const res=await fetch("https://generativelanguage.googleapis.com/v1beta/models/"+encodeURIComponent(gemModel())+":generateContent",{
+    method:"POST",headers:{"Content-Type":"application/json","x-goog-api-key":key},
+    body:JSON.stringify({contents:[{role:"user",parts}],generationConfig:{temperature:0.1,responseMimeType:"application/json"}})
+  });
+  const data=await res.json().catch(()=>({}));
+  if(!res.ok) throw new Error((data.error&&data.error.message)||("Errore "+res.status));
+  const txt=((data.candidates||[])[0]?.content?.parts||[]).map(p=>p.text||"").join("");
+  const clean=txt.replace(/^```(json)?/i,"").replace(/```$/,"").trim();
+  try{return JSON.parse(clean)}catch(e){throw new Error("Risposta non leggibile, riprova.")}
+}
+async function readBoard(file){
+  const img=await resizeImage(file,1800);
+  const prompt=`Questa è la foto di una lavagna con la lista della spesa scritta a mano in italiano.
+Trascrivi ogni voce, correggendo le parole lette male in base ai prodotti che si comprano di solito (esempio: "riso cararou" = "riso carnaroli").
+Se un gruppo di voci ha sopra un titolo che indica un negozio diverso dal supermercato (per esempio un nome sottolineato con le voci sotto), metti quel nome nel campo "shop" per quelle voci. Le altre voci hanno "shop" vuoto.
+Non includere i titoli dei negozi come voci.
+Per ogni voce scegli l'id della categoria più adatta da questo elenco; se nessuna va bene usa "":
+${subsCatalog()}
+Rispondi solo con JSON: {"items":[{"text":"...","shop":"","sub":"id"}]}`;
+  const out=await gemini(prompt,[img]);
+  return Array.isArray(out.items)?out.items:[];
+}
+async function aiClassify(list){
+  const prompt=`Assegna a ogni prodotto della spesa l'id della categoria più adatta da questo elenco (usa "" se nessuna va bene):
+${subsCatalog()}
+Prodotti:
+${list.map((t,i)=>i+". "+t).join("\n")}
+Rispondi solo con JSON: {"result":[{"i":0,"sub":"id"}]}`;
+  const out=await gemini(prompt);
+  return Array.isArray(out.result)?out.result:[];
+}
+async function readStoreSigns(files){
+  const imgs=[]; for(const f of files) imgs.push(await resizeImage(f,1280));
+  const prompt=`Queste foto mostrano i cartelli appesi sopra le corsie di un supermercato. Lo stesso numero di corsia può comparire su più cartelli: uniscili in una sola corsia.
+Per ogni corsia elenca le scritte dei cartelli e associa gli id delle categorie che corrispondono, scegliendo da questo elenco. Ogni id va in una sola corsia; non inventare categorie che non compaiono sui cartelli.
+${subsCatalog()}
+Rispondi solo con JSON, corsie in ordine di numero: {"sections":[{"name":"Corsia 1","labels":["..."],"subs":["id"]}]}`;
+  const out=await gemini(prompt,imgs);
+  return Array.isArray(out.sections)?out.sections:[];
+}
+
+/* ---------- Render lista ---------- */
+function groupItems(){
+  const sup=items.filter(i=>!i.shop), others=items.filter(i=>i.shop);
+  const groups=[];
+  const todo=sup.filter(i=>!i.sub||!SUBS[i.sub]);
+  if(todo.length) groups.push({title:"Da smistare",note:"Scegli il reparto con ⋯ : l'app se lo ricorderà",cls:"todo",items:todo});
+  const ok=sup.filter(i=>i.sub&&SUBS[i.sub]);
+  if(view==="corsia"){
+    const st=getStore(storeId); const where={};
+    st.sections.forEach((s,idx)=>s.subs.forEach(id=>{if(where[id]==null)where[id]=idx}));
+    st.sections.forEach((s,idx)=>{
+      const its=ok.filter(i=>where[i.sub]===idx);
+      if(its.length){
+        groups.push({title:s.name,items:sortBySub(its,s.subs)});
+      }
+    });
+    const rest=ok.filter(i=>where[i.sub]==null);
+    if(rest.length) groups.push({title:"Altro",note:"Reparti non assegnati a una corsia",items:rest});
+  } else {
+    MACROS.forEach(m=>{
+      const its=ok.filter(i=>SUBS[i.sub].macro===m);
+      if(its.length) groups.push({title:m,items:sortBySub(its,Object.keys(SUBS))});
+    });
+  }
+  const shops=[...new Set(others.map(i=>i.shop))];
+  shops.forEach(s=>groups.push({title:s,note:"Altro negozio",cls:"shop",items:others.filter(i=>i.shop===s)}));
+  return groups;
+}
+function sortBySub(its,order){
+  return its.slice().sort((a,b)=>(order.indexOf(a.sub)-order.indexOf(b.sub))||a.text.localeCompare(b.text,"it"));
+}
+function subOptions(sel){
+  let h='<option value="">— Reparto —</option>';
+  MACROS.forEach(m=>{
+    const ss=Object.values(SUBS).filter(s=>s.macro===m); if(!ss.length) return;
+    h+='<optgroup label="'+esc(m)+'">'+ss.map(s=>'<option value="'+s.id+'"'+(s.id===sel?" selected":"")+'>'+esc(s.label)+'</option>').join("")+'</optgroup>';
+  });
+  return h;
+}
+function shopOptions(sel){
+  const names=[...new Set(items.filter(i=>i.shop).map(i=>i.shop))];
+  let h='<option value=""'+(sel?"":" selected")+'>Supermercato</option>';
+  names.forEach(n=>h+='<option'+(n===sel?" selected":"")+'>'+esc(n)+'</option>');
+  h+='<option value="__new">Altro negozio…</option>';
+  return h;
+}
+function render(){
+  const left=items.filter(i=>!i.done).length;
+  $("#count").textContent=items.length?(left+" da prendere"+(items.length-left?" · "+(items.length-left)+" presi":"")):"";
+  document.querySelectorAll("#viewSeg button").forEach(b=>b.classList.toggle("on",b.dataset.view===view));
+  const sel=$("#storeSel");
+  sel.innerHTML=stores().map(s=>'<option value="'+esc(s.id)+'"'+(s.id===storeId?" selected":"")+'>'+esc(s.name)+'</option>').join("");
+  sel.classList.toggle("hidden",view!=="corsia");
+  const out=$("#listOut");
+  if(!items.length){out.innerHTML='<div class="empty">La lista è vuota.<br>Vai su <b>Aggiungi</b> per fotografare la lavagna o scrivere le voci.</div>';return}
+  let h="";
+  groupItems().forEach(g=>{
+    const its=g.items.slice().sort((a,b)=>(a.done-b.done));
+    const n=its.filter(i=>!i.done).length;
+    h+='<div class="sec '+(g.cls||"")+'"><h2><span>'+esc(g.title)+'</span><span class="n">'+(n?n+" da prendere":"fatto")+'</span></h2>'+(g.note?'<div class="note">'+esc(g.note)+'</div>':"")+'<ul class="items">';
+    its.forEach(i=>{
+      h+='<li class="'+(i.done?"done":"")+'"><input type="checkbox" data-act="toggle" data-id="'+i.id+'"'+(i.done?" checked":"")+' aria-label="Preso">'+
+        '<div class="it" data-act="toggle" data-id="'+i.id+'"><div class="t">'+esc(i.text)+'</div>'+
+        (view==="corsia"&&i.sub&&SUBS[i.sub]&&!i.shop?'<div class="s">'+esc(SUBS[i.sub].label)+'</div>':"")+'</div>'+
+        '<button class="more" data-act="more" data-id="'+i.id+'" aria-label="Modifica">⋯</button></li>';
+      if(openEdit===i.id){
+        h+='<li style="display:block;border-top:0;padding:0"><div class="edit">'+
+          '<select data-act="setsub" data-id="'+i.id+'">'+subOptions(i.sub)+'</select>'+
+          '<select data-act="setshop" data-id="'+i.id+'">'+shopOptions(i.shop)+'</select>'+
+          '<button class="btn small" data-act="rename" data-id="'+i.id+'">Rinomina</button>'+
+          '<button class="btn small" data-act="del" data-id="'+i.id+'">Elimina</button></div></li>';
+      }
+    });
+    h+='</ul></div>';
+  });
+  out.innerHTML=h;
+}
+
+/* ---------- Eventi lista ---------- */
+$("#listOut").addEventListener("click",e=>{
+  const t=e.target.closest("[data-act]"); if(!t) return;
+  const it=items.find(i=>i.id===t.dataset.id); if(!it) return;
+  const a=t.dataset.act;
+  if(a==="toggle"){ if(t.tagName!=="INPUT") e.preventDefault(); it.done=!it.done; saveItems(); render(); }
+  else if(a==="more"){ openEdit = openEdit===it.id?null:it.id; render(); }
+  else if(a==="del"){ items=items.filter(i=>i!==it); openEdit=null; saveItems(); render(); }
+  else if(a==="rename"){ const v=prompt("Nuovo nome",it.text); if(v&&v.trim()){it.text=cap(v); const c=classify(it.text); if(c) it.sub=c; saveItems(); render();} }
+});
+$("#listOut").addEventListener("change",e=>{
+  const t=e.target; const it=items.find(i=>i.id===t.dataset.id); if(!it) return;
+  if(t.dataset.act==="setsub"){ it.sub=t.value||null; if(it.sub) learn(it.text,it.sub); openEdit=null; saveItems(); render(); }
+  if(t.dataset.act==="setshop"){
+    let v=t.value;
+    if(v==="__new"){ v=prompt("Nome del negozio (es. Tagiura)",""); if(!v){render();return} v=cap(v); }
+    it.shop=v; openEdit=null; saveItems(); render();
+  }
+});
+$("#viewSeg").addEventListener("click",e=>{const b=e.target.closest("button");if(!b)return;view=b.dataset.view;LS.set("view",view);render()});
+$("#storeSel").addEventListener("change",e=>{storeId=e.target.value;LS.set("store",storeId);render()});
+$("#clearDone").onclick=()=>{ if(!items.some(i=>i.done)) return; items=items.filter(i=>!i.done); saveItems(); render(); };
+$("#clearAll").onclick=()=>{ if(items.length&&confirm("Svuotare tutta la lista?")){items=[];saveItems();render()} };
+$("#shareBtn").onclick=async()=>{
+  if(!items.length) return;
+  const txt=groupItems().map(g=>{
+    const its=g.items.filter(i=>!i.done); if(!its.length) return "";
+    return g.title.toUpperCase()+"\n"+its.map(i=>"- "+i.text).join("\n");
+  }).filter(Boolean).join("\n\n");
+  try{ if(navigator.share){await navigator.share({title:"Lista della spesa",text:txt});return} }catch(e){if(e&&e.name==="AbortError")return}
+  try{await navigator.clipboard.writeText(txt);alert("Lista copiata: puoi incollarla su WhatsApp.")}catch(e){prompt("Copia la lista:",txt)}
+};
+
+/* ---------- Aggiungi ---------- */
+function msg(el,cls,html){el.innerHTML=html?'<div class="msg '+cls+'">'+html+'</div>':""}
+function renderPhotoArea(){
+  const a=$("#photoArea");
+  if(!gemKey()){a.innerHTML='<div class="msg info">Su questo telefono non c\'è la chiave Gemini, quindi la lettura delle foto non è attiva. Scrivi le voci qui sotto.</div>';return}
+  a.innerHTML='<label class="chk"><input type="checkbox" id="replacePhoto" checked> Nuova spesa: cancella prima la lista attuale</label>'+
+    '<label class="btn primary" style="display:inline-block">Scatta o scegli la foto<input type="file" accept="image/*" id="boardIn" class="hidden"></label>'+
+    '<div id="photoMsg"></div>';
+  $("#boardIn").onchange=async e=>{
+    const f=e.target.files[0]; if(!f) return; const m=$("#photoMsg");
+    msg(m,"info",'<span class="spinner"></span>Leggo la lavagna…');
+    try{
+      const list=await readBoard(f);
+      if(!list.length){msg(m,"err","Non ho trovato voci nella foto.");return}
+      const n=addItems(list,$("#replacePhoto").checked);
+      msg(m,"ok",n+" voci aggiunte. Controlla le parole lette, puoi correggerle con ⋯ nella lista.");
+      setTimeout(()=>showTab("lista"),900);
+    }catch(err){msg(m,"err",esc(err.message))}
+    e.target.value="";
+  };
+}
+$("#addTxt").onclick=async()=>{
+  const list=parseText($("#txtIn").value); const m=$("#addMsg");
+  if(!list.length){msg(m,"err","Scrivi almeno una voce.");return}
+  const n=addItems(list,$("#replaceTxt").checked);
+  $("#txtIn").value="";
+  const unk=items.filter(i=>!i.shop&&!i.sub);
+  if(unk.length&&gemKey()){
+    msg(m,"info",'<span class="spinner"></span>Smisto le voci che non conosco…');
+    try{
+      const r=await aiClassify(unk.map(i=>i.text));
+      r.forEach(o=>{const it=unk[o.i]; if(it&&o.sub&&SUBS[o.sub]) it.sub=o.sub});
+      saveItems(); render();
+    }catch(e){}
+  }
+  msg(m,"ok",n+" voci aggiunte.");
+  setTimeout(()=>{msg(m,"","");showTab("lista")},700);
+};
+
+/* ---------- Supermercati ---------- */
+let editId=null;
+function renderStoreTab(){
+  const ss=stores(); if(!editId||!ss.find(s=>s.id===editId)) editId=ss[0].id;
+  $("#editStoreSel").innerHTML=ss.map(s=>'<option value="'+esc(s.id)+'"'+(s.id===editId?" selected":"")+'>'+esc(s.name)+'</option>').join("");
+  const st=getStore(editId);
+  $("#delStore").classList.toggle("hidden",!!st.builtin);
+  $("#resetStore").classList.toggle("hidden",!(st.builtin&&savedStores[st.id]));
+  const assigned=new Set(); st.sections.forEach(s=>s.subs.forEach(x=>assigned.add(x)));
+  const unassigned=Object.keys(SUBS).filter(id=>!assigned.has(id));
+  const secOpts=(cur)=>st.sections.map((s,i)=>'<option value="'+i+'"'+(i===cur?" selected":"")+'>'+esc(s.name)+'</option>').join("")+'<option value="-1"'+(cur===-1?" selected":"")+'>Nessuna</option>';
+  let h="";
+  st.sections.forEach((s,i)=>{
+    h+='<div class="secedit"><div class="head"><input type="text" value="'+esc(s.name)+'" data-sec="'+i+'" data-act="rename">'+
+      '<button class="btn small" data-act="up" data-sec="'+i+'" aria-label="Su">↑</button><button class="btn small" data-act="down" data-sec="'+i+'" aria-label="Giù">↓</button>'+
+      '<button class="btn small" data-act="delsec" data-sec="'+i+'" aria-label="Elimina sezione">✕</button></div>'+
+      (s.labels&&s.labels.length?'<div class="small muted" style="margin-top:4px">Cartelli: '+esc(s.labels.join(" · "))+'</div>':"")+
+      '<details style="margin-top:6px"><summary class="small">'+s.subs.length+' reparti</summary><div class="chips">'+
+      s.subs.filter(id=>SUBS[id]).map(id=>'<div class="chip"><span>'+esc(SUBS[id].label)+'</span><select data-act="move" data-sub="'+id+'">'+secOpts(i)+'</select></div>').join("")+
+      '</div></details></div>';
+  });
+  if(unassigned.length){
+    h+='<div class="secedit"><b>Non assegnati</b><div class="small muted">Nella vista per corsia finiscono in "Altro".</div><details style="margin-top:6px"><summary class="small">'+unassigned.length+' reparti</summary><div class="chips">'+
+      unassigned.map(id=>'<div class="chip"><span>'+esc(SUBS[id].label)+'</span><select data-act="move" data-sub="'+id+'">'+secOpts(-1)+'</select></div>').join("")+'</div></details></div>';
+  }
+  $("#storeEditor").innerHTML=h;
+  const na=$("#newStoreArea");
+  if(!gemKey()){na.innerHTML='<div class="msg info">Serve la chiave Gemini su questo telefono.</div>';}
+  else if(!na.dataset.ready){
+    na.dataset.ready="1";
+    na.innerHTML='<input type="text" id="newStoreName" placeholder="Nome (es. Esselunga Viale Papiniano)" style="width:100%;margin-bottom:8px">'+
+      '<label class="btn primary" style="display:inline-block">Carica le foto dei cartelli<input type="file" accept="image/*" multiple id="signsIn" class="hidden"></label><div id="signsMsg"></div>';
+    $("#signsIn").onchange=async e=>{
+      const files=[...e.target.files]; const m=$("#signsMsg"); if(!files.length) return;
+      const name=($("#newStoreName").value||"").trim()||"Nuovo supermercato";
+      msg(m,"info",'<span class="spinner"></span>Leggo '+files.length+' cartelli…');
+      try{
+        const secs=await readStoreSigns(files);
+        if(!secs.length){msg(m,"err","Non ho riconosciuto corsie nelle foto.");return}
+        const used=new Set();
+        const sections=secs.map(s=>({name:String(s.name||"Corsia"),labels:(s.labels||[]).map(String),
+          subs:(s.subs||[]).filter(id=>SUBS[id]&&!used.has(id)&&used.add(id))}));
+        const fresh=["ortofrutta","pane","salumi","formaggi","pasta_fresca","carne","pesce"].filter(id=>!used.has(id));
+        if(fresh.length) sections.push({name:"Banchi freschi e altro",subs:fresh});
+        const id="s-"+uid();
+        savedStores[id]={id,name,sections}; LS.set("stores",savedStores);
+        editId=id; storeId=id; LS.set("store",id);
+        msg(m,"ok","Fatto: "+sections.length+" sezioni. Controlla qui sopra e sposta i reparti rimasti non assegnati.");
+        e.target.value=""; renderStoreTab(); render();
+      }catch(err){msg(m,"err",esc(err.message))}
+    };
+  }
+}
+function mutateStore(fn){
+  const st=JSON.parse(JSON.stringify(getStore(editId))); delete st.builtin;
+  fn(st); savedStores[st.id]=st; LS.set("stores",savedStores); renderStoreTab(); render();
+}
+$("#editStoreSel").onchange=e=>{editId=e.target.value;renderStoreTab()};
+$("#storeEditor").addEventListener("click",e=>{
+  const t=e.target.closest("[data-act]"); if(!t||t.tagName==="SELECT"||t.tagName==="INPUT") return;
+  const i=+t.dataset.sec;
+  if(t.dataset.act==="up"&&i>0) mutateStore(st=>{const s=st.sections.splice(i,1)[0];st.sections.splice(i-1,0,s)});
+  if(t.dataset.act==="down") mutateStore(st=>{if(i<st.sections.length-1){const s=st.sections.splice(i,1)[0];st.sections.splice(i+1,0,s)}});
+  if(t.dataset.act==="delsec"&&confirm("Eliminare la sezione? I suoi reparti diventano non assegnati.")) mutateStore(st=>st.sections.splice(i,1));
+});
+$("#storeEditor").addEventListener("change",e=>{
+  const t=e.target;
+  if(t.dataset.act==="rename"){const i=+t.dataset.sec;const v=t.value.trim();if(v)mutateStore(st=>st.sections[i].name=v)}
+  if(t.dataset.act==="move"){
+    const id=t.dataset.sub, to=+t.value;
+    mutateStore(st=>{st.sections.forEach(s=>s.subs=s.subs.filter(x=>x!==id)); if(to>=0) st.sections[to].subs.push(id)});
+  }
+});
+$("#addSection").onclick=()=>{const n=prompt("Nome della sezione (es. Corsia 9, Banco gastronomia)");if(n&&n.trim())mutateStore(st=>st.sections.push({name:n.trim(),subs:[]}))};
+$("#delStore").onclick=()=>{
+  const st=getStore(editId); if(st.builtin) return;
+  if(confirm("Eliminare "+st.name+"?")){delete savedStores[st.id];LS.set("stores",savedStores);if(storeId===st.id){storeId=stores()[0].id;LS.set("store",storeId)}editId=null;renderStoreTab();render()}
+};
+$("#resetStore").onclick=()=>{
+  if(confirm("Tornare alla disposizione originale?")){delete savedStores[editId];LS.set("stores",savedStores);renderStoreTab();render()}
+};
+
+/* ---------- Impostazioni ---------- */
+function renderSettings(){ $("#keyIn").value=gemKey(); $("#modelIn").value=gemModel(); }
+$("#saveKey").onclick=()=>{LS.set("key",$("#keyIn").value.trim());LS.set("model",$("#modelIn").value.trim()||"gemini-3.6-flash");
+  msg($("#keyMsg"),"ok","Salvato.");$("#newStoreArea").dataset.ready="";renderPhotoArea()};
+$("#clearKey").onclick=()=>{LS.set("key","");$("#keyIn").value="";msg($("#keyMsg"),"ok","Chiave rimossa da questo telefono.");$("#newStoreArea").dataset.ready="";renderPhotoArea()};
+$("#exportBtn").onclick=()=>{
+  const blob=new Blob([JSON.stringify({version:1,stores:savedStores,learned},null,1)],{type:"application/json"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="spesa-impostazioni.json";document.body.appendChild(a);a.click();a.remove();
+};
+$("#importIn").onchange=async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  try{const d=JSON.parse(await f.text());
+    if(d.stores) Object.assign(savedStores,d.stores); if(d.learned) Object.assign(learned,d.learned);
+    LS.set("stores",savedStores); LS.set("learned",learned); msg($("#ioMsg"),"ok","Impostazioni importate."); render();
+  }catch(err){msg($("#ioMsg"),"err","File non valido.")}
+  e.target.value="";
+};
+
+/* ---------- Schede ---------- */
+function showTab(t){
+  document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.tab===t));
+  ["lista","aggiungi","negozi","impostazioni"].forEach(x=>$("#tab-"+x).classList.toggle("hidden",x!==t));
+  $("#bottomBar").classList.toggle("hidden",t!=="lista");
+  if(t==="aggiungi") renderPhotoArea();
+  if(t==="negozi") renderStoreTab();
+  if(t==="impostazioni") renderSettings();
+  if(t==="lista") render();
+  window.scrollTo(0,0);
+}
+document.querySelector("nav").addEventListener("click",e=>{const b=e.target.closest("button");if(b)showTab(b.dataset.tab)});
+if(!getStore(storeId)||!stores().find(s=>s.id===storeId)) storeId=stores()[0].id;
+render();
+</script>
+</body>
+</html>
