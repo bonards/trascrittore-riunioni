@@ -1679,11 +1679,13 @@ function showBatchResult(results) {
   // Prepare unified text for copy/download
   resultText  = results.map(r => `=== ${r.name} ===\n\n${r.text}`).join('\n\n' + '─'.repeat(60) + '\n\n');
   resultFname = `trascrizioni_${new Date().toISOString().slice(0,10)}.txt`;
+  lastBatchResults = results;
 
   // Update action buttons
   $('result-actions').innerHTML = `
     <button class="btn-action" onclick="copyResult()">📋 Copia trascrizioni</button>
     <button class="btn-action primary" onclick="downloadResult()">↓ Scarica .txt unificato</button>
+    ${hasVerbali ? '<button class="btn-action success" onclick="downloadCombinedBatch()">↓ Scarica verbali + trascrizioni</button>' : ''}
     <button class="btn-action success" onclick="downloadZip()">📦 Scarica ZIP${hasVerbali ? ' (+ verbali)' : ''}</button>
     <button class="btn-action drive" onclick="saveBatchToDrive(this)">☁️ Salva tutto su Drive</button>
   `;
@@ -1787,6 +1789,7 @@ function showResult(text, fname, chars, verbale) {
     <button class="btn-action primary" onclick="downloadResult()">↓ Scarica trascrizione</button>`;
   if (verbale) {
     actionsHtml += `<button class="btn-action success" onclick="downloadVerbaleStored()">↓ Scarica verbale</button>`;
+    actionsHtml += `<button class="btn-action success" onclick="downloadCombinedStored()">↓ Scarica verbale + trascrizione</button>`;
   }
   actionsHtml += `<button class="btn-action drive" onclick="saveSingleToDrive(this)">☁️ Salva su Drive</button>`;
   $('result-actions').innerHTML = actionsHtml;
@@ -1841,6 +1844,37 @@ function downloadResult() {
   a.click();
   document.body.removeChild(a);
   setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+
+// ── VERBALE + TRASCRIZIONE IN UN UNICO FILE ──
+let lastBatchResults = [];
+function combinedText(title, verbale, text) {
+  const line = '═'.repeat(60);
+  let out = `${title}\n${line}\n\n`;
+  if (verbale) out += `VERBALE\n${'─'.repeat(60)}\n\n${verbale.trim()}\n\n\n`;
+  out += `TRASCRIZIONE INTEGRALE\n${'─'.repeat(60)}\n\n${text.trim()}\n`;
+  return out;
+}
+function saveTextFile(content, fname) {
+  const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+  const url  = URL.createObjectURL(blob);
+  const a    = document.createElement('a');
+  a.href = url; a.download = fname;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+function downloadCombinedStored() {
+  if (!resultText) return;
+  const base = (resultFname || 'riunione_trascrizione.txt').replace(/_trascrizione\.txt$/, '').replace(/\.txt$/, '');
+  saveTextFile(combinedText(base, resultVerbale, resultText), `${base}_verbale_e_trascrizione.txt`);
+}
+function downloadCombinedBatch() {
+  if (!lastBatchResults.length) return;
+  const sep = '\n\n\n' + '█'.repeat(60) + '\n\n\n';
+  const content = lastBatchResults
+    .map(r => combinedText(r.name.replace(/\.[^.]+$/, ''), r.verbale, r.text))
+    .join(sep);
+  saveTextFile(content, `verbali_e_trascrizioni_${new Date().toISOString().slice(0,10)}.txt`);
 }
 
 function downloadVerbaleStored() {
