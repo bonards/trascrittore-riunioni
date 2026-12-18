@@ -173,6 +173,11 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
 .btn-rec:hover{opacity:.88}
 .btn-rec.stop{background:#C0390E}
 .rec-hint{font-size:11px;color:var(--muted);text-align:center}
+.yt-card{background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);padding:1rem 1.25rem}
+.yt-row{display:flex;gap:8px;flex-wrap:wrap}
+.yt-input{flex:1;min-width:220px;padding:8px 11px;border:1px solid var(--border-med);border-radius:var(--radius-sm);font-family:'DM Mono',monospace;font-size:12px;color:var(--text);background:var(--bg);outline:none}
+.yt-input:focus{border-color:var(--accent)}
+.yt-hint{font-size:11px;color:var(--faint);margin-top:.5rem}
 .sep-or{display:flex;align-items:center;gap:.75rem;color:var(--faint);font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.07em}
 .sep-or::before,.sep-or::after{content:'';flex:1;height:1px;background:var(--border)}
 </style>
@@ -233,6 +238,16 @@ footer{padding:.75rem 1.5rem;background:var(--surface);border-top:1px solid var(
     <div class="drop-sub">Audio: WAV, MP3, M4A, OGG, FLAC, AAC · Video: MP4, MOV, M4V · qualsiasi durata · convertito automaticamente</div>
     <div class="drop-sub2">Puoi selezionare più file contemporaneamente, o caricare uno ZIP con tutti i file. Dai video viene estratto solo l'audio.</div>
     <div class="drop-file-info" id="file-info" style="display:none"></div>
+  </div>
+
+  <div class="sep-or"><span>oppure un video YouTube</span></div>
+
+  <div class="yt-card">
+    <div class="yt-row">
+      <input class="yt-input" type="url" id="yt-url" placeholder="Incolla il link YouTube (es. https://www.youtube.com/watch?v=…)" onkeydown="if(event.key==='Enter')addYouTube()">
+      <button class="btn-key-save" onclick="addYouTube()">＋ Aggiungi alla coda</button>
+    </div>
+    <div class="yt-hint">Funziona con i video pubblici (non privati né "non in elenco") e richiede la chiave Gemini: il video viene letto da Google direttamente dal link, senza scaricarlo.</div>
   </div>
 
   <!-- Coda file -->
@@ -605,6 +620,129 @@ function addToQueue(file, nameOverride) {
   fileQueue.push({ file, name, status: 'pending', result: null, error: null });
 }
 
+// ── YOUTUBE ───────────────────────────────────────────────────────────
+function parseYouTubeId(url) {
+  const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|live\/|embed\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/.exec(url || '');
+  return m ? m[1] : null;
+}
+
+async function addYouTube() {
+  hideError();
+  const raw = $('yt-url').value.trim();
+  const id = parseYouTubeId(raw);
+  if (!id) { showError('Link YouTube non riconosciuto. Copialo dalla barra degli indirizzi o da "Condividi".'); return; }
+  const url = `https://www.youtube.com/watch?v=${id}`;
+  if (fileQueue.find(q => q.youtube === url)) { $('yt-url').value = ''; return; }
+  // Titolo del video (se il servizio pubblico risponde), altrimenti l'ID
+  let title = '';
+  try {
+    const r = await fetchWithTimeout(`https://noembed.com/embed?url=${encodeURIComponent(url)}`, {}, 8000, 'Titolo');
+    const j = await r.json();
+    title = (j && j.title) || '';
+  } catch {}
+  title = (title || `video ${id}`).replace(/[\\/:*?"<>|.]+/g, ' ').replace(/\s+/g, ' ').trim();
+  fileQueue.push({ file: null, youtube: url, name: `YouTube - ${title}`, status: 'pending', result: null, error: null });
+  $('yt-url').value = '';
+  if (!getGeminiKey()) showInfo('Per i video YouTube serve la chiave Gemini: inseriscila in alto e premi Salva.');
+  renderQueue();
+  updateBtn();
+}
+
+// Gemini legge il video dal link a blocchi di 30 minuti, così la risposta
+// non supera la lunghezza massima. Quando l'inizio del blocco va oltre la
+// fine del video Gemini risponde 400: è il segnale che il video è finito.
+const YT_BLOCK_SECONDS = 30 * 60;
+const YT_MAX_BLOCKS    = 16; // fino a 8 ore
+
+async function geminiTranscribeYouTubeBlock(url, startS, lang) {
+  const langName = lang === 'it' ? 'italiano' : lang === 'en' ? 'inglese' : null;
+  const prompt =
+    `Trascrivi integralmente e parola per parola l'audio di questo video${langName ? ` in ${langName}` : ''}. ` +
+    `Regole: riporta solo ciò che viene detto, senza riassumere, correggere o aggiungere commenti; ` +
+    `non descrivere le immagini; non inventare parti incomprensibili, segnale con [incomprensibile]; ` +
+    `vai a capo a ogni cambio di interlocutore e indica gli interlocutori come "Voce 1:", "Voce 2:" ` +
+    `(o con il nome, se qualcuno viene chiamato per nome in modo inequivocabile). ` +
+    `Se in questo tratto non si parla, rispondi solo [nessun parlato]. ` +
+    `Rispondi solo con la trascrizione, senza introduzioni.`;
+  const model = GEMINI_MODELS[geminiModelIdx];
+  const res = await fetchWithTimeout(
+    `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, {
+      method: 'POST',
+      headers: { 'x-goog-api-key': getGeminiKey(), 'content-type': 'application/json' },
+      body: JSON.stringify({
+        contents: [{ role: 'user', parts: [
+          { file_data: { file_uri: url },
+            video_metadata: { start_offset: `${startS}s`, end_offset: `${startS + YT_BLOCK_SECONDS}s`, fps: 0.2 } },
+          { text: prompt }
+        ] }],
+        generationConfig: { temperature: 0, mediaResolution: 'MEDIA_RESOLUTION_LOW' }
+      })
+    }, 600000, 'Gemini');
+  const body = await res.text().catch(() => '');
+  let json = null; try { json = JSON.parse(body); } catch {}
+  if (!res.ok) {
+    const msg = json?.error?.message || res.statusText;
+    const full = `Gemini (${res.status}): ${msg}`;
+    if (res.status === 404 || (res.status === 400 && /model/i.test(msg) && /not (found|supported)/i.test(msg)))
+      throw new ProviderError(full, 'model');
+    if (res.status === 400 && startS > 0) throw new ProviderError(full, 'end');
+    if (res.status === 429) {
+      const ri = (json?.error?.details || []).find(d => d.retryDelay);
+      const s = ri ? parseFloat(ri.retryDelay) : 30;
+      throw new ProviderError(full, 'wait', Math.ceil(s) || 30);
+    }
+    if (res.status >= 500) throw new ProviderError(full, 'retry');
+    if (res.status === 400 || res.status === 403)
+      throw new ProviderError(`${full} — controlla che il video sia pubblico (non privato né "non in elenco")`, 'fatal');
+    throw new ProviderError(full, 'fatal');
+  }
+  const cand = json?.candidates?.[0];
+  const text = (cand?.content?.parts || []).map(p => p.text || '').join('').trim();
+  if (!text) throw new ProviderError(`Gemini: risposta vuota (${cand?.finishReason || json?.promptFeedback?.blockReason || 'motivo sconosciuto'})`, 'retry');
+  if (cand.finishReason === 'MAX_TOKENS') addStep('⚠ Gemini ha raggiunto la lunghezza massima di risposta: la fine di questo blocco potrebbe mancare', 'warn');
+  return /^\[nessun parlato\]$/i.test(text) ? '' : text;
+}
+
+async function transcribeYouTube(qItem) {
+  const lang = $('opt-lang').value;
+  addStep(`── ${qItem.name}`, 'done');
+  if (!getGeminiKey()) throw new Error('Per i video YouTube serve la chiave Gemini (Groq non può leggere i link).');
+  if ($('opt-fmt').value === 'srt') addStep('Nota: per i video YouTube la trascrizione è in testo semplice', 'done');
+  const parts = [];
+  for (let b = 0; b < YT_MAX_BLOCKS; b++) {
+    const startS = b * YT_BLOCK_SECONDS;
+    const label = `blocco ${b + 1} (dal minuto ${startS / 60})`;
+    const stepId = `yt-step-${Date.now()}-${b}`;
+    addStep(`Gemini legge il video YouTube, ${label}…`, 'active', stepId);
+    $('prog-label').textContent = `YouTube: ${label}`;
+    let retries = 0, text = null, ended = false;
+    while (true) {
+      try { text = await geminiTranscribeYouTubeBlock(qItem.youtube, startS, lang); break; }
+      catch (e) {
+        const kind = e.kind || 'fatal';
+        if (kind === 'end') { ended = true; break; }
+        if (kind === 'model' && geminiModelIdx < GEMINI_MODELS.length - 1) {
+          geminiModelIdx++; addStep(`Modello Gemini non disponibile, provo ${GEMINI_MODELS[geminiModelIdx]}`, 'done'); continue;
+        }
+        if (kind === 'wait' && retries < 5) {
+          retries++; await waitWithCountdown((e.retryAfter || 30) + 2, stepId, 'Gemini: limite raggiunto'); continue;
+        }
+        if (kind === 'retry' && retries < 3) {
+          retries++; addStep(`${e.message}: nuovo tentativo tra ${10 * retries} s (${retries}/3)`, 'warn');
+          await sleep(10000 * retries); continue;
+        }
+        markStep(stepId, 'error');
+        throw new Error(e.message);
+      }
+    }
+    if (ended) { addStep(`Fine del video raggiunta`, 'done', stepId); break; }
+    markStep(stepId, 'done');
+    if (text) parts.push(text);
+  }
+  if (!parts.length) throw new Error('Nel video non è stato trovato parlato da trascrivere.');
+  return parts.join('\n\n');
+}
+
 function clearQueue() {
   fileQueue = [];
   renderQueue();
@@ -639,7 +777,7 @@ function renderQueue() {
   $('queue-list').innerHTML = fileQueue.map((q, i) => `
     <div class="queue-item">
       <span class="queue-item-name">${escH(q.name)}</span>
-      <span class="queue-item-size">${formatBytes(q.file.size)}</span>
+      <span class="queue-item-size">${q.youtube ? '▶ YouTube' : formatBytes(q.file.size)}</span>
       <span class="queue-item-status ${q.status}">${statusLabel[q.status]||q.status}</span>
       ${q.status==='pending' ? `<button class="queue-del" onclick="removeFromQueue(${i})">✕</button>` : ''}
     </div>`).join('');
@@ -1408,6 +1546,7 @@ async function transcribeChunk(chunk, idx, total, opts) {
 }
 
 async function transcribeFile(qItem) {
+  if (qItem.youtube) return transcribeYouTube(qItem);
   const modelOpt    = $('opt-model').value;
   const lang        = $('opt-lang').value;
   const fmt         = $('opt-fmt').value;
